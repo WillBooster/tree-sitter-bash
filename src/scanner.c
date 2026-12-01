@@ -2762,6 +2762,7 @@ static bool scan_named_file_descriptor(Scanner *scanner, TSLexer *lexer, bool al
         }
     }
     if (!closed || (lexer->lookahead != '<' && lexer->lookahead != '>')) {
+        if (!has_name && (is_separator(lexer->lookahead) || at_eof(lexer))) return false;
         return allow_word && continue_word(scanner, lexer, true, rewritten);
     }
     advance(lexer);
