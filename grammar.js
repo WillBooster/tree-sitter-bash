@@ -157,6 +157,7 @@ module.exports = grammar({
     sym('_loop_do'),
     sym('_loop_in'),
     sym('_loop_variable'),
+    sym('_loop_brace'),
   ],
 
   // Bash removes the backslash before `$` (and before `"` where the backquotes are inside double quotes)
@@ -422,7 +423,7 @@ module.exports = grammar({
         sym('heredoc_end')
       ),
 
-    compound_statement: ($) => seq(token.nonkeyword('{'), optional($._terminated_statements), token.nonkeyword('}')),
+    compound_statement: ($) => compoundStatement($._terminated_statements, token.nonkeyword('{')),
 
     subshell: ($) => seq(token.nonkeyword('('), optional($._statements), token.nonkeyword(')')),
 
@@ -527,6 +528,8 @@ module.exports = grammar({
 
     _for_do_group: ($) => doGroup($._terminated_statements, alias(sym('_loop_do'), 'do')),
 
+    _for_brace_group: ($) => compoundStatement($._terminated_statements, alias(sym('_loop_brace'), '{')),
+
     for_statement: ($) =>
       seq(
         field('keyword', choice('for', 'select')),
@@ -543,7 +546,7 @@ module.exports = grammar({
               )
             ),
             $._sequential_separator,
-            field('body', choice(alias($._for_do_group, $.do_group), $.compound_statement))
+            field('body', choice(alias($._for_do_group, $.do_group), alias($._for_brace_group, $.compound_statement)))
           ),
           field('body', alias($._for_do_group, $.do_group))
         )
@@ -562,7 +565,7 @@ module.exports = grammar({
         sym('_substitution_end'),
         token.nonkeyword('))'),
         optional($._sequential_separator),
-        field('body', choice(alias($._for_do_group, $.do_group), $.compound_statement))
+        field('body', choice(alias($._for_do_group, $.do_group), alias($._for_brace_group, $.compound_statement)))
       ),
 
     case_statement: ($) =>
@@ -1081,6 +1084,14 @@ module.exports = grammar({
  */
 function doGroup(statements, start) {
   return seq(optional(sym('_backtick_comment_boundary')), start, optional(statements), 'done');
+}
+
+/**
+ * @param {Parameters<typeof seq>[number]} statements
+ * @param {Parameters<typeof seq>[number]} start
+ */
+function compoundStatement(statements, start) {
+  return seq(start, optional(statements), token.nonkeyword('}'));
 }
 
 /**

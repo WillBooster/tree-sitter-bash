@@ -2226,6 +2226,39 @@
         }
       ]
     },
+    "_for_brace_group": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "ALIAS",
+          "content": {
+            "type": "SYMBOL",
+            "name": "_loop_brace"
+          },
+          "named": false,
+          "value": "{"
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "SYMBOL",
+              "name": "_terminated_statements"
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
+        },
+        {
+          "type": "NONKEYWORD_TOKEN",
+          "content": {
+            "type": "STRING",
+            "value": "}"
+          }
+        }
+      ]
+    },
     "for_statement": {
       "type": "SEQ",
       "members": [
@@ -2371,8 +2404,13 @@
                         "value": "do_group"
                       },
                       {
-                        "type": "SYMBOL",
-                        "name": "compound_statement"
+                        "type": "ALIAS",
+                        "content": {
+                          "type": "SYMBOL",
+                          "name": "_for_brace_group"
+                        },
+                        "named": true,
+                        "value": "compound_statement"
                       }
                     ]
                   }
@@ -2515,8 +2553,13 @@
                 "value": "do_group"
               },
               {
-                "type": "SYMBOL",
-                "name": "compound_statement"
+                "type": "ALIAS",
+                "content": {
+                  "type": "SYMBOL",
+                  "name": "_for_brace_group"
+                },
+                "named": true,
+                "value": "compound_statement"
               }
             ]
           }
@@ -5757,6 +5800,10 @@
     {
       "type": "SYMBOL",
       "name": "_loop_variable"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_loop_brace"
     }
   ],
   "inline": [

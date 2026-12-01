@@ -51,6 +51,7 @@ enum TokenType {
     LOOP_DO,
     LOOP_IN,
     LOOP_VARIABLE,
+    LOOP_BRACE,
 };
 
 enum { COMMAND_CLOSER_PENDING = 1, ARITHMETIC_DISTANCE = 0x80, ARITHMETIC_DISTANCE_MASK = 0x7f };
@@ -451,6 +452,7 @@ typedef enum { LINE_CONTINUES_BODY, LINE_ENDS_BODY, LINE_ENDS_AT_CLOSER } LineEn
 
 static bool deferred_body_ends_at_closer_line(Scanner *scanner, TSLexer *lexer);
 static void skip_closer_line_remainder(const Scanner *scanner, TSLexer *lexer);
+static LineEnd scan_deferred_body(const Scanner *scanner, TSLexer *lexer, const Heredoc *heredoc);
 static LineEnd scan_deferred_body_line(const Scanner *scanner, TSLexer *lexer, const Heredoc *heredoc);
 static uint32_t match_deferred_delimiter_prefix(const Scanner *scanner, TSLexer *lexer, const Heredoc *heredoc);
 
@@ -485,19 +487,9 @@ static bool deferred_body_ends_at_closer_line(Scanner *scanner, TSLexer *lexer) 
         if (!heredoc->deferred || heredoc->started) {
             continue;
         }
-        for (;;) {
-            if (at_eof(lexer)) {
-                return false;
-            }
-            advance(lexer);
-            LineEnd end = scan_deferred_body_line(scanner, lexer, heredoc);
-            if (end == LINE_ENDS_AT_CLOSER) {
-                return true;
-            }
-            if (end == LINE_ENDS_BODY) {
-                break;
-            }
-        }
+        LineEnd end = scan_deferred_body(scanner, lexer, heredoc);
+        if (end == LINE_ENDS_AT_CLOSER) return true;
+        if (end == LINE_CONTINUES_BODY) return false;
     }
     return false;
 }
@@ -510,6 +502,15 @@ static void skip_closer_line_remainder(const Scanner *scanner, TSLexer *lexer) {
             advance(lexer);
         }
     }
+}
+
+static LineEnd scan_deferred_body(const Scanner *scanner, TSLexer *lexer, const Heredoc *heredoc) {
+    while (!at_eof(lexer)) {
+        advance(lexer);
+        LineEnd end = scan_deferred_body_line(scanner, lexer, heredoc);
+        if (end != LINE_CONTINUES_BODY) return end;
+    }
+    return LINE_CONTINUES_BODY;
 }
 
 // Reads a line of a deferred body in a substitution up to its newline, and reports whether, as in
@@ -2552,36 +2553,52 @@ static bool scan_timing_word(Scanner *scanner, TSLexer *lexer, const bool *valid
     return !joined && valid_symbols[EXTGLOB_PREFIX] && continue_extglob_prefix(scanner, lexer, true);
 }
 
-static bool skip_loop_word_splices(Scanner *scanner, TSLexer *lexer);
-static bool finish_loop_word(Scanner *scanner, TSLexer *lexer, enum TokenType symbol);
+static bool skip_loop_word_splices(Scanner *scanner, TSLexer *lexer, bool can_join);
+static bool finish_loop_word(Scanner *scanner, TSLexer *lexer, enum TokenType symbol, bool can_join);
+static bool skip_loop_word_deferred_bodies(Scanner *scanner, TSLexer *lexer);
+static bool finish_deferred_loop_word(Scanner *scanner, TSLexer *lexer, enum TokenType symbol, bool can_join);
 
 static bool loop_variable_character(int32_t c) {
     return is_ascii_alpha(c) || is_ascii_digit(c) || c == '_';
 }
 
 static bool scan_loop_variable(Scanner *scanner, TSLexer *lexer) {
+    bool can_join = scanner->joined_line || !awaits_deferred_body(scanner);
     do {
         while (loop_variable_character(lexer->lookahead)) advance(lexer);
         lexer->mark_end(lexer);
-        if (!skip_loop_word_splices(scanner, lexer)) return false;
+        if (!skip_loop_word_splices(scanner, lexer, can_join)) {
+            return finish_deferred_loop_word(scanner, lexer, LOOP_VARIABLE, can_join);
+        }
     } while (loop_variable_character(lexer->lookahead));
-    return finish_loop_word(scanner, lexer, LOOP_VARIABLE);
+    return finish_loop_word(scanner, lexer, LOOP_VARIABLE, can_join);
 }
 
 static bool scan_loop_keyword(Scanner *scanner, TSLexer *lexer, enum TokenType symbol) {
-    for (const char *part = symbol == LOOP_DO ? "do" : "in"; *part; part++) {
-        if (!skip_loop_word_splices(scanner, lexer) || lexer->lookahead != *part) return false;
+    bool can_join = scanner->joined_line || !awaits_deferred_body(scanner);
+    const char *word = symbol == LOOP_DO ? "do" : symbol == LOOP_IN ? "in" : "{";
+    for (const char *part = word; *part; part++) {
+        if (!skip_loop_word_splices(scanner, lexer, can_join) || lexer->lookahead != *part) return false;
         advance(lexer);
     }
     lexer->mark_end(lexer);
-    return skip_loop_word_splices(scanner, lexer) && finish_loop_word(scanner, lexer, symbol);
+    if (!skip_loop_word_splices(scanner, lexer, can_join)) {
+        return finish_deferred_loop_word(scanner, lexer, symbol, can_join);
+    }
+    return finish_loop_word(scanner, lexer, symbol, can_join);
 }
 
-static bool finish_loop_word(Scanner *scanner, TSLexer *lexer, enum TokenType symbol) {
+static bool finish_deferred_loop_word(Scanner *scanner, TSLexer *lexer, enum TokenType symbol, bool can_join) {
+    if (can_join || scanner->backtick_depth > 0 || lexer->lookahead != '\n' ||
+        !skip_loop_word_deferred_bodies(scanner, lexer)) return false;
+    return skip_loop_word_splices(scanner, lexer, true) && finish_loop_word(scanner, lexer, symbol, true);
+}
+
+static bool finish_loop_word(Scanner *scanner, TSLexer *lexer, enum TokenType symbol, bool can_join) {
     int32_t c = lexer->lookahead;
     if (c == '<' || c == '>') {
         advance(lexer);
-        if (skip_loop_word_splices(scanner, lexer) && lexer->lookahead == '(') return false;
+        if (skip_loop_word_splices(scanner, lexer, can_join) && lexer->lookahead == '(') return false;
     } else if (!(at_eof(lexer) || is_separator(c) || is_metacharacter(c) ||
                  (c == '`' && scanner->backtick_depth > 0))) {
         return false;
@@ -2590,9 +2607,8 @@ static bool finish_loop_word(Scanner *scanner, TSLexer *lexer, enum TokenType sy
     return true;
 }
 
-static bool skip_loop_word_splices(Scanner *scanner, TSLexer *lexer) {
+static bool skip_loop_word_splices(Scanner *scanner, TSLexer *lexer, bool can_join) {
     while (lexer->lookahead == '\\') {
-        bool can_join = scanner->joined_line || !awaits_deferred_body(scanner);
         if (scanner->backtick_depth > 0) {
             BackquotedBackslashes run = read_backquoted_run(scanner, lexer, 0, can_join, false);
             if (!run.joined || !run.empty) return false;
@@ -2602,6 +2618,17 @@ static bool skip_loop_word_splices(Scanner *scanner, TSLexer *lexer) {
             advance(lexer);
         }
     }
+    return true;
+}
+
+// Look past the bodies without consuming them in the parse. The token end remains before the splice.
+static bool skip_loop_word_deferred_bodies(Scanner *scanner, TSLexer *lexer) {
+    for (uint32_t i = 0; i < scanner->heredocs.size; i++) {
+        const Heredoc *heredoc = array_get(&scanner->heredocs, i);
+        if (!heredoc->deferred || heredoc->started) continue;
+        if (scan_deferred_body(scanner, lexer, heredoc) != LINE_ENDS_BODY) return false;
+    }
+    if (!at_eof(lexer)) advance(lexer);
     return true;
 }
 
@@ -3292,6 +3319,7 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
     }
     if (valid_symbols[LOOP_DO] && lexer->lookahead == 'd') return scan_loop_keyword(scanner, lexer, LOOP_DO);
     if (valid_symbols[LOOP_IN] && lexer->lookahead == 'i') return scan_loop_keyword(scanner, lexer, LOOP_IN);
+    if (valid_symbols[LOOP_BRACE] && lexer->lookahead == '{') return scan_loop_keyword(scanner, lexer, LOOP_BRACE);
 
     if (!error_recovery &&
         ((valid_symbols[TIMING_KEYWORD] && lexer->lookahead == 't') ||
