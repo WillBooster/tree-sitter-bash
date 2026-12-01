@@ -142,7 +142,6 @@ examples/wild-corpus/shell/ast/src/cmd/ksh93/tests/enum.sh
 examples/wild-corpus/shell/ast/src/cmd/ksh93/tests/expand.sh
 examples/wild-corpus/shell/ast/src/cmd/ksh93/tests/functions.sh
 examples/wild-corpus/shell/ast/src/cmd/ksh93/tests/io.sh
-examples/wild-corpus/shell/ast/src/cmd/ksh93/tests/leaks.sh
 examples/wild-corpus/shell/ast/src/cmd/ksh93/tests/math.sh
 examples/wild-corpus/shell/ast/src/cmd/ksh93/tests/nameref.sh
 examples/wild-corpus/shell/ast/src/cmd/ksh93/tests/options.sh
