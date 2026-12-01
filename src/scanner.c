@@ -3236,6 +3236,17 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
             // after one; a backslash escaping a word's first character can only start an extglob prefix
             // (`\foo@($x)`), and the word token handles it otherwise.
             advance(lexer);
+            if (scanner->backtick_depth > 0 &&
+                (lexer->lookahead == '\\' || lexer->lookahead == '\n' ||
+                 classify_backslash_run(scanner, 1, lexer->lookahead) == RUN_REMOVES_LAST)) {
+                if (!scan_backquoted_backslashes(scanner, lexer, valid_symbols)) {
+                    return false;
+                }
+                scanner->separate_escape_column = lexer->result_symbol == BACKQUOTE_ESCAPE && separate_escape
+                                                      ? lexer->get_column(lexer)
+                                                      : 0;
+                return true;
+            }
             if (lexer->lookahead == '\n' && !scanner->joined_line && awaits_deferred_body(scanner)) {
                 split_continuation(scanner, lexer, false, false);
                 return true;
@@ -3245,16 +3256,6 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
                 lexer->mark_end(lexer);
                 scanner->after_line_break = true;
                 lexer->result_symbol = LINE_CONTINUATION;
-                return true;
-            }
-            if (scanner->backtick_depth > 0 &&
-                (lexer->lookahead == '\\' || classify_backslash_run(scanner, 1, lexer->lookahead) == RUN_REMOVES_LAST)) {
-                if (!scan_backquoted_backslashes(scanner, lexer, valid_symbols)) {
-                    return false;
-                }
-                scanner->separate_escape_column = lexer->result_symbol == BACKQUOTE_ESCAPE && separate_escape
-                                                      ? lexer->get_column(lexer)
-                                                      : 0;
                 return true;
             }
             if (valid_symbols[EXTGLOB_PREFIX]) {
