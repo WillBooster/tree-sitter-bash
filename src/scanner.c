@@ -183,10 +183,11 @@ static BackslashRun classify_backslash_run(Scanner *scanner, uint32_t count, int
     return left % 2 == 1 ? RUN_ESCAPES_NEXT : RUN_LEAVES_NEXT;
 }
 
-// Reads a run after the `count` backslashes already read; optional marks let a token end before the last.
-static uint32_t read_backslash_run(TSLexer *lexer, uint32_t count, bool mark) {
+// Mark only a backslash that may be removed by backquote processing. An entire surviving
+// continuation can then be replayed after a rewritten word ends.
+static uint32_t read_backslash_run(TSLexer *lexer, uint32_t count, uint32_t carried, bool mark) {
     while (lexer->lookahead == '\\') {
-        if (mark) lexer->mark_end(lexer);
+        if (mark && (2 * carried + count) % 4 == 0) lexer->mark_end(lexer);
         advance(lexer);
         count++;
     }
@@ -207,7 +208,7 @@ static bool awaits_deferred_body(Scanner *scanner);
 // contain another continuation. A remaining backslash can instead escape the next physical line's first character.
 // code-gauge-allow functionCognitiveComplexity -- Keep source escape removal and carried continuation state together.
 static BackquotedBackslashes read_backquoted_run(Scanner *scanner, TSLexer *lexer, uint32_t count, bool join_lines, bool mark) {
-    count = read_backslash_run(lexer, count, mark);
+    count = read_backslash_run(lexer, count, 0, mark);
     BackquotedBackslashes result = {.run = classify_backslash_run(scanner, count, lexer->lookahead), .count = count};
     if (scanner->backtick_depth == 0 || lexer->lookahead != '\n') {
         return result;
@@ -230,9 +231,9 @@ static BackquotedBackslashes read_backquoted_run(Scanner *scanner, TSLexer *lexe
             carried = 0;
         }
         advance(lexer);
-        if (mark) lexer->mark_end(lexer);
+        if (mark && (join_lines || carried == 0)) lexer->mark_end(lexer);
         result.joined = true;
-        count = read_backslash_run(lexer, 0, mark);
+        count = read_backslash_run(lexer, 0, carried, mark);
     }
     // Each retained slash represents a source pair for the shared classifier.
     result.run = classify_backslash_run(scanner, 2 * carried + count, lexer->lookahead);
@@ -2335,7 +2336,7 @@ static GroupKind scan_extglob_escape(TSLexer *lexer) {
 static bool continue_word(Scanner *scanner, TSLexer *lexer, bool consumed, bool rewritten);
 static GroupKind scan_word_extglob_operator(TSLexer *lexer);
 static bool word_backslash_continues(BackquotedRun run);
-static bool finish_word_backslash_prefix(TSLexer *lexer, BackquotedRun run, bool consumed);
+static bool finish_word_backslash_prefix(TSLexer *lexer, BackquotedRun run, bool consumed, bool rewritten);
 
 // The literal text of a word up to a structured extglob group (`foo` in `foo@($x)`), which the
 // word token's longest match would otherwise run into.
@@ -2358,7 +2359,7 @@ static bool continue_word(Scanner *scanner, TSLexer *lexer, bool consumed, bool 
         } else if (c == '\\') {
             BackquotedRun run = read_word_backslashes(scanner, lexer, 0, &rewritten);
             if (!word_backslash_continues(run)) {
-                return finish_word_backslash_prefix(lexer, run, consumed);
+                return finish_word_backslash_prefix(lexer, run, consumed, rewritten);
             }
         } else if (is_word_break(c)) {
             break;
@@ -2382,12 +2383,13 @@ static GroupKind scan_word_extglob_operator(TSLexer *lexer) {
 }
 
 static bool word_backslash_continues(BackquotedRun run) {
-    return run == TEXT_GOES_ON || run == TEXT_CONTINUED || run == TEXT_DEFERRED_CONTINUATION;
+    return run == TEXT_GOES_ON || run == TEXT_CONTINUED;
 }
 
-static bool finish_word_backslash_prefix(TSLexer *lexer, BackquotedRun run, bool consumed) {
+static bool finish_word_backslash_prefix(TSLexer *lexer, BackquotedRun run, bool consumed, bool rewritten) {
     lexer->result_symbol = EXTGLOB_PREFIX;
-    return run == TEXT_ENDS || run == TEXT_CONTINUED_END || (run == TEXT_ENDS_AT_RUN && consumed);
+    return run == TEXT_ENDS || run == TEXT_CONTINUED_END || (run == TEXT_ENDS_AT_RUN && consumed) ||
+           (run == TEXT_DEFERRED_CONTINUATION && consumed && rewritten);
 }
 
 // A leading `#` starts a comment except in an assignment value (`A=#@($x)`).
