@@ -48,6 +48,8 @@ enum TokenType {
     TIMING_TERMINATOR,
     BACKQUOTE_ESCAPE,
     REDIRECT_DESTINATION_START,
+    LOOP_DO,
+    LOOP_IN,
 };
 
 enum { COMMAND_CLOSER_PENDING = 1, ARITHMETIC_DISTANCE = 0x80, ARITHMETIC_DISTANCE_MASK = 0x7f };
@@ -2549,6 +2551,42 @@ static bool scan_timing_word(Scanner *scanner, TSLexer *lexer, const bool *valid
     return !joined && valid_symbols[EXTGLOB_PREFIX] && continue_extglob_prefix(scanner, lexer, true);
 }
 
+static bool skip_keyword_splices(Scanner *scanner, TSLexer *lexer);
+
+static bool scan_loop_keyword(Scanner *scanner, TSLexer *lexer, enum TokenType symbol) {
+    for (const char *part = symbol == LOOP_DO ? "do" : "in"; *part; part++) {
+        if (!skip_keyword_splices(scanner, lexer) || lexer->lookahead != *part) return false;
+        advance(lexer);
+    }
+    lexer->mark_end(lexer);
+    if (!skip_keyword_splices(scanner, lexer)) return false;
+    int32_t c = lexer->lookahead;
+    if (c == '<' || c == '>') {
+        advance(lexer);
+        if (skip_keyword_splices(scanner, lexer) && lexer->lookahead == '(') return false;
+    } else if (!(at_eof(lexer) || is_separator(c) || is_metacharacter(c) ||
+                 (c == '`' && scanner->backtick_depth > 0))) {
+        return false;
+    }
+    lexer->result_symbol = symbol;
+    return true;
+}
+
+static bool skip_keyword_splices(Scanner *scanner, TSLexer *lexer) {
+    while (lexer->lookahead == '\\') {
+        bool can_join = scanner->joined_line || !awaits_deferred_body(scanner);
+        if (scanner->backtick_depth > 0) {
+            BackquotedBackslashes run = read_backquoted_run(scanner, lexer, 0, can_join, false);
+            if (!run.joined || !run.empty) return false;
+        } else {
+            advance(lexer);
+            if (lexer->lookahead != '\n' || !can_join) return false;
+            advance(lexer);
+        }
+    }
+    return true;
+}
+
 static bool is_closing_reserved_word(const char word[4]);
 
 // Marks the current position and reports whether a reserved word that ends or continues a compound
@@ -3230,6 +3268,9 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
         }
         return valid_symbols[EXTGLOB_PREFIX] && continue_extglob_prefix(scanner, lexer, true);
     }
+
+    if (valid_symbols[LOOP_DO] && lexer->lookahead == 'd') return scan_loop_keyword(scanner, lexer, LOOP_DO);
+    if (valid_symbols[LOOP_IN] && lexer->lookahead == 'i') return scan_loop_keyword(scanner, lexer, LOOP_IN);
 
     if (!error_recovery &&
         ((valid_symbols[TIMING_KEYWORD] && lexer->lookahead == 't') ||

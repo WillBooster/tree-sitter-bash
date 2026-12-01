@@ -2163,7 +2163,12 @@
           ]
         },
         {
-          "type": "STRING",
+          "type": "ALIAS",
+          "content": {
+            "type": "SYMBOL",
+            "name": "_loop_do"
+          },
+          "named": false,
           "value": "do"
         },
         {
@@ -2254,7 +2259,12 @@
                           ]
                         },
                         {
-                          "type": "STRING",
+                          "type": "ALIAS",
+                          "content": {
+                            "type": "SYMBOL",
+                            "name": "_loop_in"
+                          },
+                          "named": false,
                           "value": "in"
                         },
                         {
@@ -5683,6 +5693,14 @@
     {
       "type": "SYMBOL",
       "name": "_redirect_destination_start"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_loop_do"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_loop_in"
     }
   ],
   "inline": [

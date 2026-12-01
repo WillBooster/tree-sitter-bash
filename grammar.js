@@ -154,6 +154,8 @@ module.exports = grammar({
     sym('_timing_terminator'),
     sym('_backquote_escape'),
     sym('_redirect_destination_start'),
+    sym('_loop_do'),
+    sym('_loop_in'),
   ],
 
   // Bash removes the backslash before `$` (and before `"` where the backquotes are inside double quotes)
@@ -185,7 +187,7 @@ module.exports = grammar({
 
     _terminated_statements: ($) => repeat1(seq($._statement, $._terminator)),
 
-    // A newline is significant only where it can end a statement; elsewhere it is whitespace.
+    // A newline separates statements and can separate a loop header from its body.
     _sequential_separator: () => choice(token.nonkeyword(';'), sym('_newline')),
 
     _terminator: ($) => choice($._sequential_separator, token.nonkeyword('&')),
@@ -520,7 +522,13 @@ module.exports = grammar({
         field('body', $.do_group)
       ),
 
-    do_group: ($) => seq(optional(sym('_backtick_comment_boundary')), 'do', optional($._terminated_statements), 'done'),
+    do_group: ($) =>
+      seq(
+        optional(sym('_backtick_comment_boundary')),
+        alias(sym('_loop_do'), 'do'),
+        optional($._terminated_statements),
+        'done'
+      ),
 
     for_statement: ($) =>
       seq(
@@ -532,7 +540,7 @@ module.exports = grammar({
               seq(
                 optional(sym('_newline')),
                 optional(sym('_backtick_comment_boundary')),
-                'in',
+                alias(sym('_loop_in'), 'in'),
                 repeat(seq(optional(sym('_backtick_comment_boundary')), field('value', $._argument))),
                 optional(sym('_backtick_comment_boundary'))
               )
