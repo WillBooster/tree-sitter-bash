@@ -423,7 +423,7 @@ module.exports = grammar({
         sym('heredoc_end')
       ),
 
-    compound_statement: ($) => compoundStatement($._terminated_statements, token.nonkeyword('{')),
+    compound_statement: ($) => compoundStatement(optional($._terminated_statements), token.nonkeyword('{')),
 
     subshell: ($) => seq(token.nonkeyword('('), optional($._statements), token.nonkeyword(')')),
 
@@ -524,7 +524,7 @@ module.exports = grammar({
         field('body', $.do_group)
       ),
 
-    do_group: ($) => doGroup($._terminated_statements, 'do'),
+    do_group: ($) => doGroup(optional($._terminated_statements), 'do'),
 
     _for_do_group: ($) => doGroup($._terminated_statements, alias(sym('_loop_do'), 'do')),
 
@@ -1083,7 +1083,7 @@ module.exports = grammar({
  * @param {Parameters<typeof seq>[number]} start
  */
 function doGroup(statements, start) {
-  return seq(optional(sym('_backtick_comment_boundary')), start, optional(statements), 'done');
+  return seq(optional(sym('_backtick_comment_boundary')), start, statements, 'done');
 }
 
 /**
@@ -1091,7 +1091,7 @@ function doGroup(statements, start) {
  * @param {Parameters<typeof seq>[number]} start
  */
 function compoundStatement(statements, start) {
-  return seq(start, optional(statements), token.nonkeyword('}'));
+  return seq(start, statements, token.nonkeyword('}'));
 }
 
 /**

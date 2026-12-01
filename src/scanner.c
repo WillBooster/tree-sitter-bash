@@ -2558,8 +2558,13 @@ static bool finish_loop_word(Scanner *scanner, TSLexer *lexer, enum TokenType sy
 static bool skip_loop_word_deferred_bodies(Scanner *scanner, TSLexer *lexer);
 static bool finish_deferred_loop_word(Scanner *scanner, TSLexer *lexer, enum TokenType symbol, bool can_join);
 
+// The embedding's C locale may differ from the script's. Non-ASCII characters can be part of a Bash name.
+static bool loop_variable_start(int32_t c) {
+    return is_ascii_alpha(c) || c == '_' || c >= 0x80;
+}
+
 static bool loop_variable_character(int32_t c) {
-    return is_ascii_alpha(c) || is_ascii_digit(c) || c == '_';
+    return loop_variable_start(c) || is_ascii_digit(c);
 }
 
 static bool scan_loop_variable(Scanner *scanner, TSLexer *lexer) {
@@ -3314,7 +3319,7 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
         return valid_symbols[EXTGLOB_PREFIX] && continue_extglob_prefix(scanner, lexer, true);
     }
 
-    if (valid_symbols[LOOP_VARIABLE] && (is_ascii_alpha(lexer->lookahead) || lexer->lookahead == '_')) {
+    if (valid_symbols[LOOP_VARIABLE] && loop_variable_start(lexer->lookahead)) {
         return scan_loop_variable(scanner, lexer);
     }
     if (valid_symbols[LOOP_DO] && lexer->lookahead == 'd') return scan_loop_keyword(scanner, lexer, LOOP_DO);
