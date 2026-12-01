@@ -54,6 +54,7 @@ enum TokenType {
     LOOP_BRACE,
     LOOP_FOR,
     LOOP_SELECT,
+    LOOP_HEADER_START,
 };
 
 enum { COMMAND_CLOSER_PENDING = 1, ARITHMETIC_DISTANCE = 0x80, ARITHMETIC_DISTANCE_MASK = 0x7f };
@@ -2701,6 +2702,24 @@ static bool scan_loop_keyword(Scanner *scanner, TSLexer *lexer, const bool *vali
             continue_loop_word_as_command(scanner, lexer, valid_symbols, joined, can_join));
 }
 
+// The general lexer can skip newlines as extras before an ordinary token.
+static bool scan_loop_header_start(Scanner *scanner, TSLexer *lexer) {
+    bool can_join = scanner->joined_line || !awaits_deferred_body(scanner);
+    lexer->mark_end(lexer);
+    lexer->result_symbol = LOOP_HEADER_START;
+    for (;;) {
+        while (is_blank(lexer->lookahead)) advance(lexer);
+        if (lexer->lookahead != '\\') {
+            return !at_eof(lexer) && lexer->lookahead != '\n' && lexer->lookahead != '#';
+        }
+        LoopSplice splice = skip_loop_word_splices(scanner, lexer, can_join);
+        if (splice == LOOP_SPLICE_DONE) continue;
+        if (splice != LOOP_SPLICE_DEFERRED) return true;
+        if (!skip_loop_word_deferred_bodies(scanner, lexer)) return false;
+        can_join = true;
+    }
+}
+
 static bool finish_deferred_loop_word(Scanner *scanner, TSLexer *lexer, enum TokenType symbol) {
     return skip_loop_word_deferred_bodies(scanner, lexer) &&
            skip_loop_word_splices(scanner, lexer, true) == LOOP_SPLICE_DONE &&
@@ -3132,6 +3151,10 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
         scanner->after_line_break = true;
         lexer->result_symbol = LINE_CONTINUATION;
         return true;
+    }
+
+    if (valid_symbols[LOOP_HEADER_START]) {
+        return scan_loop_header_start(scanner, lexer);
     }
 
     if (valid_symbols[STRING_CONTENT] && lexer->lookahead != '`') {

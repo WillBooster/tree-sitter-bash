@@ -2290,6 +2290,10 @@
           }
         },
         {
+          "type": "SYMBOL",
+          "name": "_loop_header_start"
+        },
+        {
           "type": "FIELD",
           "name": "variable",
           "content": {
@@ -2455,6 +2459,10 @@
           },
           "named": false,
           "value": "for"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "_loop_header_start"
         },
         {
           "type": "NONKEYWORD_TOKEN",
@@ -5827,6 +5835,10 @@
     {
       "type": "SYMBOL",
       "name": "_loop_select"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_loop_header_start"
     }
   ],
   "inline": [
