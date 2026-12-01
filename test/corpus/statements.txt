@@ -858,3 +858,51 @@ n; { }
 --------------------------------------------------------------------------------
 
 (program)
+
+================================================================================
+A continued command name beginning with for or select stays a command
+================================================================================
+
+for\
+i\
+j; { :; }
+select\
+i\
+j; { :; }
+
+--------------------------------------------------------------------------------
+
+(program
+  (command
+    (command_name
+      (concatenation
+        (word)
+        (word)
+        (word))))
+  (compound_statement
+    (command
+      (command_name
+        (word))))
+  (command
+    (command_name
+      (concatenation
+        (word)
+        (word)
+        (word))))
+  (compound_statement
+    (command
+      (command_name
+        (word)))))
+
+================================================================================
+A joined for word cannot open a loop closed by done
+:error
+================================================================================
+
+for\
+i\
+j do :; done
+
+--------------------------------------------------------------------------------
+
+(program)

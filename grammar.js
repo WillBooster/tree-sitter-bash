@@ -6,7 +6,7 @@
 // @ts-check
 
 // The CLI injects the DSL before loading this CommonJS grammar.
-const { grammar, alias, choice, field, optional, prec, repeat, repeat1, seq, sym, token } =
+const { grammar, alias, choice, field, optional, prec, repeat, repeat1, reserved, seq, sym, token } =
   /** @type {typeof globalThis & import('@willbooster/web-tree-sitter/dsl').DSL} */ (globalThis);
 
 // Characters that end an unquoted word part: metacharacters, quotes, and characters that begin an
@@ -158,6 +158,8 @@ module.exports = grammar({
     sym('_loop_in'),
     sym('_loop_variable'),
     sym('_loop_brace'),
+    sym('_loop_for'),
+    sym('_loop_select'),
   ],
 
   // Bash removes the backslash before `$` (and before `"` where the backquotes are inside double quotes)
@@ -181,6 +183,11 @@ module.exports = grammar({
   conflicts: ($) => [[$._statements, $._last_case_item]],
 
   word: ($) => $.word,
+
+  reserved: {
+    global: () => [],
+    commandStart: () => ['do', 'done', 'elif', 'else', 'esac', 'fi', 'in', 'then'],
+  },
 
   rules: {
     program: ($) => optional($._statements),
@@ -269,8 +276,10 @@ module.exports = grammar({
       prec.left(
         choice(
           seq(
-            repeat($._command_prefix),
-            field('name', $.command_name),
+            choice(
+              field('name', reserved('commandStart', $.command_name)),
+              seq(repeat1($._command_prefix), field('name', $.command_name))
+            ),
             repeat(
               seq(
                 optional(sym('_backtick_comment_boundary')),
@@ -532,7 +541,7 @@ module.exports = grammar({
 
     for_statement: ($) =>
       seq(
-        field('keyword', choice('for', 'select')),
+        field('keyword', choice(alias(sym('_loop_for'), 'for'), alias(sym('_loop_select'), 'select'))),
         field('variable', alias(sym('_loop_variable'), sym('variable_name'))),
         choice(
           seq(
@@ -554,7 +563,7 @@ module.exports = grammar({
 
     c_style_for_statement: ($) =>
       seq(
-        'for',
+        alias(sym('_loop_for'), 'for'),
         token.nonkeyword('(('),
         sym('_substitution_start'),
         field('initializer', optional($._arithmetic_expression)),

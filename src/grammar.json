@@ -540,19 +540,41 @@
             "type": "SEQ",
             "members": [
               {
-                "type": "REPEAT",
-                "content": {
-                  "type": "SYMBOL",
-                  "name": "_command_prefix"
-                }
-              },
-              {
-                "type": "FIELD",
-                "name": "name",
-                "content": {
-                  "type": "SYMBOL",
-                  "name": "command_name"
-                }
+                "type": "CHOICE",
+                "members": [
+                  {
+                    "type": "FIELD",
+                    "name": "name",
+                    "content": {
+                      "type": "RESERVED",
+                      "content": {
+                        "type": "SYMBOL",
+                        "name": "command_name"
+                      },
+                      "context_name": "commandStart"
+                    }
+                  },
+                  {
+                    "type": "SEQ",
+                    "members": [
+                      {
+                        "type": "REPEAT1",
+                        "content": {
+                          "type": "SYMBOL",
+                          "name": "_command_prefix"
+                        }
+                      },
+                      {
+                        "type": "FIELD",
+                        "name": "name",
+                        "content": {
+                          "type": "SYMBOL",
+                          "name": "command_name"
+                        }
+                      }
+                    ]
+                  }
+                ]
               },
               {
                 "type": "REPEAT",
@@ -2253,11 +2275,21 @@
             "type": "CHOICE",
             "members": [
               {
-                "type": "STRING",
+                "type": "ALIAS",
+                "content": {
+                  "type": "SYMBOL",
+                  "name": "_loop_for"
+                },
+                "named": false,
                 "value": "for"
               },
               {
-                "type": "STRING",
+                "type": "ALIAS",
+                "content": {
+                  "type": "SYMBOL",
+                  "name": "_loop_select"
+                },
+                "named": false,
                 "value": "select"
               }
             ]
@@ -2422,7 +2454,12 @@
       "type": "SEQ",
       "members": [
         {
-          "type": "STRING",
+          "type": "ALIAS",
+          "content": {
+            "type": "SYMBOL",
+            "name": "_loop_for"
+          },
+          "named": false,
           "value": "for"
         },
         {
@@ -5788,6 +5825,14 @@
     {
       "type": "SYMBOL",
       "name": "_loop_brace"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_loop_for"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_loop_select"
     }
   ],
   "inline": [
@@ -5800,5 +5845,41 @@
     "_statement",
     "_arithmetic_expression"
   ],
-  "reserved": {}
+  "reserved": {
+    "global": [],
+    "commandStart": [
+      {
+        "type": "STRING",
+        "value": "do"
+      },
+      {
+        "type": "STRING",
+        "value": "done"
+      },
+      {
+        "type": "STRING",
+        "value": "elif"
+      },
+      {
+        "type": "STRING",
+        "value": "else"
+      },
+      {
+        "type": "STRING",
+        "value": "esac"
+      },
+      {
+        "type": "STRING",
+        "value": "fi"
+      },
+      {
+        "type": "STRING",
+        "value": "in"
+      },
+      {
+        "type": "STRING",
+        "value": "then"
+      }
+    ]
+  }
 }
