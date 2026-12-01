@@ -220,10 +220,10 @@ static BackquotedBackslashes read_backquoted_run(Scanner *scanner, TSLexer *lexe
         bool removed = count % 2 != 0;
         if (!removed && (!join_lines || carried % 2 == 0)) {
             // Source escape removal precedes the inner command's deferred heredoc boundary.
-            result.deferred_continuation = !join_lines && !literal && carried == 1;
-            result.run = carried % 2 == 0 ? RUN_LEAVES_NEXT : RUN_ESCAPES_NEXT;
+            result.deferred_continuation = !join_lines && carried % 2 != 0;
+            result.run = result.deferred_continuation ? RUN_ESCAPES_NEXT : RUN_LEAVES_NEXT;
             result.count = count;
-            result.empty = !literal && carried == 0;
+            result.empty = !literal && carried <= 1;
             return result;
         }
         if (!removed) {
@@ -252,6 +252,7 @@ typedef enum {
     TEXT_CONTINUED,
     TEXT_CONTINUED_END,
     TEXT_DEFERRED_CONTINUATION,
+    TEXT_WORD_BEFORE_DEFERRED_CONTINUATION,
 } BackquotedRun;
 
 // After a backslash that bash removes inside backquotes, which is a token of its own.
@@ -259,6 +260,11 @@ static bool finish_backquote_escape(TSLexer *lexer, const bool *valid_symbols) {
     lexer->mark_end(lexer);
     lexer->result_symbol = BACKQUOTE_ESCAPE;
     return valid_symbols[BACKQUOTE_ESCAPE];
+}
+
+static bool backquote_run_rewrites_word(BackquotedBackslashes result) {
+    return result.joined || (result.run == RUN_LEAVES_NEXT && result.count % 2 != 0) ||
+           (result.run == RUN_ESCAPES_NEXT && result.count % 2 == 0);
 }
 
 // Reads a run of backslashes in a word after the `count` already read, and the character it escapes. The word
@@ -269,11 +275,11 @@ static BackquotedRun read_word_backslashes(Scanner *scanner, TSLexer *lexer, uin
     BackquotedBackslashes result = read_backquoted_run(scanner, lexer, count,
                                                        scanner->joined_line || !awaits_deferred_body(scanner), true);
     if (result.deferred_continuation) {
-        return TEXT_DEFERRED_CONTINUATION;
+        return result.empty ? TEXT_DEFERRED_CONTINUATION : TEXT_WORD_BEFORE_DEFERRED_CONTINUATION;
     }
     count = result.count;
     BackslashRun run = result.run;
-    *rewritten |= result.joined || (run == RUN_LEAVES_NEXT && count % 2 != 0);
+    *rewritten |= backquote_run_rewrites_word(result);
     if (result.joined && result.empty) {
         return run == RUN_REMOVES_LAST ? TEXT_CONTINUED_END : TEXT_CONTINUED;
     }
@@ -285,8 +291,6 @@ static BackquotedRun read_word_backslashes(Scanner *scanner, TSLexer *lexer, uin
         if (at_eof(lexer) || lexer->lookahead == '\n') {
             return TEXT_UNREADABLE;
         }
-        // The word token would read an even run as leaving the character unescaped.
-        *rewritten |= count % 2 == 0;
         advance(lexer);
     }
     return TEXT_GOES_ON;
@@ -2389,7 +2393,8 @@ static bool word_backslash_continues(BackquotedRun run) {
 static bool finish_word_backslash_prefix(TSLexer *lexer, BackquotedRun run, bool consumed, bool rewritten) {
     lexer->result_symbol = EXTGLOB_PREFIX;
     return run == TEXT_ENDS || run == TEXT_CONTINUED_END || (run == TEXT_ENDS_AT_RUN && consumed) ||
-           (run == TEXT_DEFERRED_CONTINUATION && consumed && rewritten);
+           (run == TEXT_DEFERRED_CONTINUATION && consumed && rewritten) ||
+           run == TEXT_WORD_BEFORE_DEFERRED_CONTINUATION;
 }
 
 // A leading `#` starts a comment except in an assignment value (`A=#@($x)`).
@@ -2573,7 +2578,14 @@ static bool scan_timing_word(Scanner *scanner, TSLexer *lexer, const bool *valid
     return !joined && valid_symbols[EXTGLOB_PREFIX] && continue_extglob_prefix(scanner, lexer, true);
 }
 
-typedef enum { LOOP_SPLICE_DONE, LOOP_SPLICE_LITERAL, LOOP_SPLICE_DEFERRED, LOOP_SPLICE_UNUSABLE } LoopSplice;
+typedef enum {
+    LOOP_SPLICE_DONE,
+    LOOP_SPLICE_LITERAL,
+    LOOP_SPLICE_REWRITTEN,
+    LOOP_SPLICE_DEFERRED,
+    LOOP_SPLICE_QUOTE_ESCAPE,
+    LOOP_SPLICE_UNUSABLE,
+} LoopSplice;
 
 static LoopSplice skip_loop_word_splices(Scanner *scanner, TSLexer *lexer, bool can_join);
 static bool finish_loop_word(Scanner *scanner, TSLexer *lexer, enum TokenType symbol, bool can_join);
@@ -2593,7 +2605,7 @@ static bool scan_loop_variable(Scanner *scanner, TSLexer *lexer, bool consumed) 
                 return consumed && finish_deferred_loop_word(scanner, lexer, LOOP_VARIABLE);
             }
             if (splice == LOOP_SPLICE_DONE) continue;
-            if (splice == LOOP_SPLICE_UNUSABLE) return false;
+            if (splice != LOOP_SPLICE_LITERAL && splice != LOOP_SPLICE_REWRITTEN) return false;
         } else if (is_word_break(c) || (!consumed && c == '#')) {
             break;
         } else if (is_extglob_operator(c) && (consumed || c != '!')) {
@@ -2609,12 +2621,14 @@ static bool scan_loop_variable(Scanner *scanner, TSLexer *lexer, bool consumed) 
 
 // code-gauge-allow functionCognitiveComplexity -- Raw and backquoted escapes share these boundary states.
 static LoopSplice scan_loop_word_escape(Scanner *scanner, TSLexer *lexer, bool can_join) {
+    bool rewritten = false;
     if (scanner->backtick_depth > 0) {
         BackquotedBackslashes run = read_backquoted_run(scanner, lexer, 0, can_join, false);
-        if (run.deferred_continuation) return LOOP_SPLICE_DEFERRED;
+        if (run.deferred_continuation) return run.empty ? LOOP_SPLICE_DEFERRED : LOOP_SPLICE_UNUSABLE;
         if (run.joined && run.empty) return LOOP_SPLICE_DONE;
-        if (run.run == RUN_REMOVES_LAST) return LOOP_SPLICE_UNUSABLE;
-        if (run.run == RUN_LEAVES_NEXT) return LOOP_SPLICE_LITERAL;
+        if (run.run == RUN_REMOVES_LAST) return LOOP_SPLICE_QUOTE_ESCAPE;
+        rewritten = backquote_run_rewrites_word(run);
+        if (run.run == RUN_LEAVES_NEXT) return rewritten ? LOOP_SPLICE_REWRITTEN : LOOP_SPLICE_LITERAL;
     } else {
         advance(lexer);
         if (lexer->lookahead == '\n') {
@@ -2625,7 +2639,7 @@ static LoopSplice scan_loop_word_escape(Scanner *scanner, TSLexer *lexer, bool c
     }
     if (at_eof(lexer) || lexer->lookahead == '\n') return LOOP_SPLICE_UNUSABLE;
     advance(lexer);
-    return LOOP_SPLICE_LITERAL;
+    return rewritten ? LOOP_SPLICE_REWRITTEN : LOOP_SPLICE_LITERAL;
 }
 
 static bool continue_loop_word_as_command(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
@@ -2635,24 +2649,42 @@ static bool continue_loop_word_as_command(Scanner *scanner, TSLexer *lexer, cons
     return valid_symbols[EXTGLOB_PREFIX] && continue_extglob_prefix(scanner, lexer, true);
 }
 
+static bool finish_escaped_loop_word_as_command(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols,
+                                                LoopSplice splice) {
+    if (!valid_symbols[EXTGLOB_PREFIX]) return false;
+    if (splice == LOOP_SPLICE_LITERAL || splice == LOOP_SPLICE_REWRITTEN) {
+        return continue_word(scanner, lexer, true, splice == LOOP_SPLICE_REWRITTEN);
+    }
+    lexer->result_symbol = EXTGLOB_PREFIX;
+    return splice == LOOP_SPLICE_QUOTE_ESCAPE;
+}
+
+// code-gauge-allow functionCognitiveComplexity -- Recognition and command fallback share the same lexer position.
 static bool scan_loop_keyword(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols, enum TokenType symbol,
                               const char *word) {
     bool can_join = scanner->joined_line || !awaits_deferred_body(scanner);
     bool may_be_command = symbol == LOOP_FOR || symbol == LOOP_SELECT;
     for (const char *part = word; *part; part++) {
-        may_be_command &= lexer->lookahead != '\\';
-        if (skip_loop_word_splices(scanner, lexer, can_join) != LOOP_SPLICE_DONE) return false;
+        bool had_escape = lexer->lookahead == '\\';
+        if (had_escape && may_be_command) lexer->mark_end(lexer);
+        LoopSplice splice = skip_loop_word_splices(scanner, lexer, can_join);
+        if (splice != LOOP_SPLICE_DONE) {
+            return may_be_command && finish_escaped_loop_word_as_command(scanner, lexer, valid_symbols, splice);
+        }
+        may_be_command &= !had_escape;
         if (lexer->lookahead != *part) {
             return may_be_command && continue_loop_word_as_command(scanner, lexer, valid_symbols);
         }
         advance(lexer);
     }
     lexer->mark_end(lexer);
-    may_be_command &= lexer->lookahead != '\\';
+    bool had_escape = lexer->lookahead == '\\';
     LoopSplice splice = skip_loop_word_splices(scanner, lexer, can_join);
+    if (splice == LOOP_SPLICE_DEFERRED) return finish_deferred_loop_word(scanner, lexer, symbol);
     if (splice != LOOP_SPLICE_DONE) {
-        return splice == LOOP_SPLICE_DEFERRED && finish_deferred_loop_word(scanner, lexer, symbol);
+        return may_be_command && finish_escaped_loop_word_as_command(scanner, lexer, valid_symbols, splice);
     }
+    may_be_command &= !had_escape;
     int32_t next = lexer->lookahead;
     return finish_loop_word(scanner, lexer, symbol, can_join) ||
            (may_be_command && next != '<' && next != '>' && continue_loop_word_as_command(scanner, lexer, valid_symbols));
@@ -2914,6 +2946,10 @@ static bool scan_backquoted_backslashes(Scanner *scanner, TSLexer *lexer, const 
         split_continuation(scanner, lexer, false, false);
         return true;
     }
+    if (run == TEXT_WORD_BEFORE_DEFERRED_CONTINUATION) {
+        lexer->result_symbol = EXTGLOB_PREFIX;
+        return valid_symbols[EXTGLOB_PREFIX];
+    }
     if (run == TEXT_CONTINUED || run == TEXT_CONTINUED_END) {
         scanner->after_line_break = true;
         lexer->result_symbol = LINE_CONTINUATION;
@@ -3122,7 +3158,7 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
             if (scanner->backtick_depth > 0 && !regex) {
                 bool can_join = scanner->joined_line || !awaits_deferred_body(scanner);
                 BackquotedBackslashes run = read_backquoted_run(scanner, lexer, 1, can_join, false);
-                if (run.deferred_continuation) {
+                if (run.deferred_continuation && run.empty) {
                     split_continuation(scanner, lexer, true, false);
                     return true;
                 }
