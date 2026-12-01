@@ -274,12 +274,12 @@ static bool backquote_run_rewrites_word(BackquotedBackslashes result) {
 static BackquotedRun read_word_backslashes(Scanner *scanner, TSLexer *lexer, uint32_t count, bool *rewritten) {
     BackquotedBackslashes result = read_backquoted_run(scanner, lexer, count,
                                                        scanner->joined_line || !awaits_deferred_body(scanner), true);
+    *rewritten |= backquote_run_rewrites_word(result);
     if (result.deferred_continuation) {
         return result.empty ? TEXT_DEFERRED_CONTINUATION : TEXT_WORD_BEFORE_DEFERRED_CONTINUATION;
     }
     count = result.count;
     BackslashRun run = result.run;
-    *rewritten |= backquote_run_rewrites_word(result);
     if (result.joined && result.empty) {
         return run == RUN_REMOVES_LAST ? TEXT_CONTINUED_END : TEXT_CONTINUED;
     }
@@ -2631,6 +2631,7 @@ static LoopSplice scan_loop_word_escape(Scanner *scanner, TSLexer *lexer, bool c
         if (run.run == RUN_LEAVES_NEXT) return rewritten ? LOOP_SPLICE_REWRITTEN : LOOP_SPLICE_LITERAL;
     } else {
         advance(lexer);
+        if (at_eof(lexer)) return LOOP_SPLICE_DONE;
         if (lexer->lookahead == '\n') {
             if (!can_join) return LOOP_SPLICE_DEFERRED;
             advance(lexer);

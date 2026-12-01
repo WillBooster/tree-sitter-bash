@@ -22,6 +22,20 @@ test('preserves commands in a malformed for loop', async () => {
   }
 });
 
+test.each(['for', 'select'])('reports an unfinished %s before a final backslash', async (keyword) => {
+  const parser = await createParser();
+  try {
+    const tree = parser.parse(keyword + '\\')!;
+    try {
+      expect(tree.rootNode.hasError).toBe(true);
+    } finally {
+      tree.delete();
+    }
+  } finally {
+    parser.delete();
+  }
+});
+
 test.each(['>', '<', '>>', '>|', '<>', '&>', '&>>', '<&', '>&', '2>', '3<>', '<<<', '4<<<'])(
   'preserves the next command after a missing %s destination',
   async (operator) => {
