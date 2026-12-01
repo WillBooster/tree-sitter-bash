@@ -50,6 +50,7 @@ enum TokenType {
     REDIRECT_DESTINATION_START,
     LOOP_DO,
     LOOP_IN,
+    LOOP_VARIABLE,
 };
 
 enum { COMMAND_CLOSER_PENDING = 1, ARITHMETIC_DISTANCE = 0x80, ARITHMETIC_DISTANCE_MASK = 0x7f };
@@ -2551,19 +2552,36 @@ static bool scan_timing_word(Scanner *scanner, TSLexer *lexer, const bool *valid
     return !joined && valid_symbols[EXTGLOB_PREFIX] && continue_extglob_prefix(scanner, lexer, true);
 }
 
-static bool skip_keyword_splices(Scanner *scanner, TSLexer *lexer);
+static bool skip_loop_word_splices(Scanner *scanner, TSLexer *lexer);
+static bool finish_loop_word(Scanner *scanner, TSLexer *lexer, enum TokenType symbol);
+
+static bool loop_variable_character(int32_t c) {
+    return is_ascii_alpha(c) || is_ascii_digit(c) || c == '_';
+}
+
+static bool scan_loop_variable(Scanner *scanner, TSLexer *lexer) {
+    do {
+        while (loop_variable_character(lexer->lookahead)) advance(lexer);
+        lexer->mark_end(lexer);
+        if (!skip_loop_word_splices(scanner, lexer)) return false;
+    } while (loop_variable_character(lexer->lookahead));
+    return finish_loop_word(scanner, lexer, LOOP_VARIABLE);
+}
 
 static bool scan_loop_keyword(Scanner *scanner, TSLexer *lexer, enum TokenType symbol) {
     for (const char *part = symbol == LOOP_DO ? "do" : "in"; *part; part++) {
-        if (!skip_keyword_splices(scanner, lexer) || lexer->lookahead != *part) return false;
+        if (!skip_loop_word_splices(scanner, lexer) || lexer->lookahead != *part) return false;
         advance(lexer);
     }
     lexer->mark_end(lexer);
-    if (!skip_keyword_splices(scanner, lexer)) return false;
+    return skip_loop_word_splices(scanner, lexer) && finish_loop_word(scanner, lexer, symbol);
+}
+
+static bool finish_loop_word(Scanner *scanner, TSLexer *lexer, enum TokenType symbol) {
     int32_t c = lexer->lookahead;
     if (c == '<' || c == '>') {
         advance(lexer);
-        if (skip_keyword_splices(scanner, lexer) && lexer->lookahead == '(') return false;
+        if (skip_loop_word_splices(scanner, lexer) && lexer->lookahead == '(') return false;
     } else if (!(at_eof(lexer) || is_separator(c) || is_metacharacter(c) ||
                  (c == '`' && scanner->backtick_depth > 0))) {
         return false;
@@ -2572,7 +2590,7 @@ static bool scan_loop_keyword(Scanner *scanner, TSLexer *lexer, enum TokenType s
     return true;
 }
 
-static bool skip_keyword_splices(Scanner *scanner, TSLexer *lexer) {
+static bool skip_loop_word_splices(Scanner *scanner, TSLexer *lexer) {
     while (lexer->lookahead == '\\') {
         bool can_join = scanner->joined_line || !awaits_deferred_body(scanner);
         if (scanner->backtick_depth > 0) {
@@ -3269,6 +3287,9 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
         return valid_symbols[EXTGLOB_PREFIX] && continue_extglob_prefix(scanner, lexer, true);
     }
 
+    if (valid_symbols[LOOP_VARIABLE] && (is_ascii_alpha(lexer->lookahead) || lexer->lookahead == '_')) {
+        return scan_loop_variable(scanner, lexer);
+    }
     if (valid_symbols[LOOP_DO] && lexer->lookahead == 'd') return scan_loop_keyword(scanner, lexer, LOOP_DO);
     if (valid_symbols[LOOP_IN] && lexer->lookahead == 'i') return scan_loop_keyword(scanner, lexer, LOOP_IN);
 

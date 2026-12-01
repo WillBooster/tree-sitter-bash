@@ -156,6 +156,7 @@ module.exports = grammar({
     sym('_redirect_destination_start'),
     sym('_loop_do'),
     sym('_loop_in'),
+    sym('_loop_variable'),
   ],
 
   // Bash removes the backslash before `$` (and before `"` where the backquotes are inside double quotes)
@@ -529,7 +530,7 @@ module.exports = grammar({
     for_statement: ($) =>
       seq(
         field('keyword', choice('for', 'select')),
-        field('variable', alias($.word, sym('variable_name'))),
+        field('variable', alias(sym('_loop_variable'), sym('variable_name'))),
         choice(
           seq(
             optional(
