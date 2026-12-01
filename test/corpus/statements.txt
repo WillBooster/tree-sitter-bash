@@ -871,14 +871,25 @@ j; { :; }
         (word)))))
 
 ================================================================================
-A joined for word cannot open a loop closed by done
-:error
+A command name can begin with a loop keyword before a quote
 ================================================================================
 
-for\
-i\
-j do :; done
+for i in 1; do :; in"stall" --version; done
 
 --------------------------------------------------------------------------------
 
-(program)
+(program
+  (for_statement
+    (variable_name)
+    (word)
+    (do_group
+      (command
+        (command_name
+          (word)))
+      (command
+        (command_name
+          (concatenation
+            (word)
+            (string
+              (string_content))))
+        (word)))))

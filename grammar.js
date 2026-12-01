@@ -6,7 +6,7 @@
 // @ts-check
 
 // The CLI injects the DSL before loading this CommonJS grammar.
-const { grammar, alias, choice, field, optional, prec, repeat, repeat1, reserved, seq, sym, token } =
+const { grammar, alias, choice, field, optional, prec, repeat, repeat1, seq, sym, token } =
   /** @type {typeof globalThis & import('@willbooster/web-tree-sitter/dsl').DSL} */ (globalThis);
 
 // Characters that end an unquoted word part: metacharacters, quotes, and characters that begin an
@@ -184,11 +184,6 @@ module.exports = grammar({
 
   word: ($) => $.word,
 
-  reserved: {
-    global: () => [],
-    commandStart: () => ['do', 'done', 'elif', 'else', 'esac', 'fi', 'in', 'then'],
-  },
-
   rules: {
     program: ($) => optional($._statements),
 
@@ -276,10 +271,8 @@ module.exports = grammar({
       prec.left(
         choice(
           seq(
-            choice(
-              field('name', reserved('commandStart', $.command_name)),
-              seq(repeat1($._command_prefix), field('name', $.command_name))
-            ),
+            repeat($._command_prefix),
+            field('name', $.command_name),
             repeat(
               seq(
                 optional(sym('_backtick_comment_boundary')),
