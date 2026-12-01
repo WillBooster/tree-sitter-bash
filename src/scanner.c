@@ -2643,11 +2643,19 @@ static LoopSplice scan_loop_word_escape(Scanner *scanner, TSLexer *lexer, bool c
     return rewritten ? LOOP_SPLICE_REWRITTEN : LOOP_SPLICE_LITERAL;
 }
 
-static bool continue_loop_word_as_command(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
-    if (valid_symbols[VARIABLE_NAME]) {
-        return scan_name_or_extglob_prefix(scanner, lexer, valid_symbols);
+static bool continue_loop_word_as_command(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols, bool joined,
+                                          bool can_join) {
+    if (!valid_symbols[VARIABLE_NAME]) {
+        return !joined && valid_symbols[EXTGLOB_PREFIX] && continue_extglob_prefix(scanner, lexer, true);
     }
-    return valid_symbols[EXTGLOB_PREFIX] && continue_extglob_prefix(scanner, lexer, true);
+    if (joined) {
+        do {
+            while (is_name_char(lexer->lookahead)) advance(lexer);
+            if (lexer->lookahead != '\\') break;
+            if (skip_loop_word_splices(scanner, lexer, can_join) != LOOP_SPLICE_DONE) return false;
+        } while (is_name_char(lexer->lookahead));
+    }
+    return scan_name_or_extglob_prefix(scanner, lexer, valid_symbols);
 }
 
 static bool finish_escaped_loop_word_as_command(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols,
@@ -2665,16 +2673,17 @@ static bool scan_loop_keyword(Scanner *scanner, TSLexer *lexer, const bool *vali
                               const char *word) {
     bool can_join = scanner->joined_line || !awaits_deferred_body(scanner);
     bool may_be_command = symbol == LOOP_FOR || symbol == LOOP_SELECT;
+    bool joined = false;
     for (const char *part = word; *part; part++) {
         bool had_escape = lexer->lookahead == '\\';
-        if (had_escape && may_be_command) lexer->mark_end(lexer);
+        if (had_escape && may_be_command && !joined) lexer->mark_end(lexer);
         LoopSplice splice = skip_loop_word_splices(scanner, lexer, can_join);
         if (splice != LOOP_SPLICE_DONE) {
-            return may_be_command && finish_escaped_loop_word_as_command(scanner, lexer, valid_symbols, splice);
+            return may_be_command && !joined && finish_escaped_loop_word_as_command(scanner, lexer, valid_symbols, splice);
         }
-        may_be_command &= !had_escape;
+        joined |= had_escape;
         if (lexer->lookahead != *part) {
-            return may_be_command && continue_loop_word_as_command(scanner, lexer, valid_symbols);
+            return may_be_command && continue_loop_word_as_command(scanner, lexer, valid_symbols, joined, can_join);
         }
         advance(lexer);
     }
@@ -2683,12 +2692,13 @@ static bool scan_loop_keyword(Scanner *scanner, TSLexer *lexer, const bool *vali
     LoopSplice splice = skip_loop_word_splices(scanner, lexer, can_join);
     if (splice == LOOP_SPLICE_DEFERRED) return finish_deferred_loop_word(scanner, lexer, symbol);
     if (splice != LOOP_SPLICE_DONE) {
-        return may_be_command && finish_escaped_loop_word_as_command(scanner, lexer, valid_symbols, splice);
+        return may_be_command && !joined && finish_escaped_loop_word_as_command(scanner, lexer, valid_symbols, splice);
     }
-    may_be_command &= !had_escape;
+    joined |= had_escape;
     int32_t next = lexer->lookahead;
     return finish_loop_word(scanner, lexer, symbol, can_join) ||
-           (may_be_command && next != '<' && next != '>' && continue_loop_word_as_command(scanner, lexer, valid_symbols));
+           (may_be_command && next != '<' && next != '>' &&
+            continue_loop_word_as_command(scanner, lexer, valid_symbols, joined, can_join));
 }
 
 static bool finish_deferred_loop_word(Scanner *scanner, TSLexer *lexer, enum TokenType symbol) {

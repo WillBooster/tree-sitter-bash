@@ -893,3 +893,30 @@ for i in 1; do :; in"stall" --version; done
             (string
               (string_content))))
         (word)))))
+
+================================================================================
+An assignment name can start with a loop keyword before a continuation
+================================================================================
+
+for i in a; do
+  for\
+mat=plain
+  select\
+ion=second
+done
+
+--------------------------------------------------------------------------------
+
+(program
+  (for_statement
+    (variable_name)
+    (word)
+    (do_group
+      (command
+        (variable_assignment
+          (variable_name)
+          (word)))
+      (command
+        (variable_assignment
+          (variable_name)
+          (word))))))
