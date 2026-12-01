@@ -2710,6 +2710,80 @@ static bool scan_comment(TSLexer *lexer, bool backquotes);
 static bool close_backtick(Scanner *scanner, TSLexer *lexer);
 static bool can_start_redirect_destination(TSLexer *lexer);
 
+static bool scan_named_file_descriptor(Scanner *scanner, TSLexer *lexer, bool allow_word);
+
+static bool scan_file_descriptor(Scanner *scanner, TSLexer *lexer, bool allow_word) {
+    if (lexer->lookahead == '{') {
+        return scan_named_file_descriptor(scanner, lexer, allow_word);
+    }
+    do {
+        advance(lexer);
+    } while (is_ascii_digit(lexer->lookahead));
+
+    lexer->mark_end(lexer);
+    lexer->result_symbol = FILE_DESCRIPTOR;
+    if (lexer->lookahead == '<' || lexer->lookahead == '>') {
+        // Digits before a process substitution start an argument.
+        advance(lexer);
+        return lexer->lookahead != '(';
+    }
+    return allow_word && continue_extglob_prefix(scanner, lexer, true);
+}
+
+static BackquotedRun scan_named_descriptor_backslash(Scanner *scanner, TSLexer *lexer, bool *rewritten);
+
+// code-gauge-allow functionCognitiveComplexity -- Name scanning and the word fallback share the current cursor and token end.
+// code-gauge-allow functionNcss -- The same cursor must recognize the identifier, its closing brace, and the following operator.
+static bool scan_named_file_descriptor(Scanner *scanner, TSLexer *lexer, bool allow_word) {
+    advance(lexer);
+    bool has_name = false;
+    bool closed = false;
+    bool rewritten = false;
+    TSLexerCheckpoint end;
+    for (;;) {
+        int32_t c = lexer->lookahead;
+        if (c == '\\') {
+            BackquotedRun run = scan_named_descriptor_backslash(scanner, lexer, &rewritten);
+            if (run == TEXT_CONTINUED) continue;
+            return allow_word && (word_backslash_continues(run)
+                ? continue_word(scanner, lexer, true, rewritten)
+                : finish_word_backslash_prefix(lexer, run, true));
+        }
+        if (closed) break;
+        if (c == '}' && has_name) {
+            advance(lexer);
+            lexer->get_checkpoint(lexer, &end);
+            closed = true;
+        } else if (is_ascii_alpha(c) || c == '_' || (has_name && is_ascii_digit(c))) {
+            advance(lexer);
+            has_name = true;
+        } else {
+            break;
+        }
+    }
+    if (!closed || (lexer->lookahead != '<' && lexer->lookahead != '>')) {
+        return allow_word && continue_word(scanner, lexer, true, rewritten);
+    }
+    advance(lexer);
+    if (lexer->lookahead == '(') return false;
+    lexer->mark_end_at(lexer, &end);
+    lexer->result_symbol = FILE_DESCRIPTOR;
+    return true;
+}
+
+static BackquotedRun scan_named_descriptor_backslash(Scanner *scanner, TSLexer *lexer, bool *rewritten) {
+    if (scanner->backtick_depth > 0) {
+        return read_word_backslashes(scanner, lexer, 0, rewritten);
+    }
+    advance(lexer);
+    if (lexer->lookahead == '\n' && (scanner->joined_line || !awaits_deferred_body(scanner))) {
+        advance(lexer);
+        *rewritten = true;
+        return TEXT_CONTINUED;
+    }
+    return read_word_backslashes(scanner, lexer, 1, rewritten);
+}
+
 static bool scan_redirect_destination_start(TSLexer *lexer) {
     for (;;) {
         if (is_blank(lexer->lookahead)) {
@@ -3217,18 +3291,8 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
 
     // Only one check that consumes input can run, so the prefix scan leaves names before a possible
     // assignment to their own check; digits are read once as a descriptor or a word prefix.
-    if (valid_symbols[FILE_DESCRIPTOR] && is_ascii_digit(lexer->lookahead)) {
-        while (is_ascii_digit(lexer->lookahead)) {
-            advance(lexer);
-        }
-        lexer->mark_end(lexer);
-        lexer->result_symbol = FILE_DESCRIPTOR;
-        if (lexer->lookahead == '<' || lexer->lookahead == '>') {
-            // Like bash, digits before `<(` or `>(` are a word joined with the process substitution.
-            advance(lexer);
-            return lexer->lookahead != '(';
-        }
-        return valid_symbols[EXTGLOB_PREFIX] && continue_extglob_prefix(scanner, lexer, true);
+    if (valid_symbols[FILE_DESCRIPTOR] && (lexer->lookahead == '{' || is_ascii_digit(lexer->lookahead))) {
+        return scan_file_descriptor(scanner, lexer, valid_symbols[EXTGLOB_PREFIX]);
     }
 
     if (!error_recovery &&
