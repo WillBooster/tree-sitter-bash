@@ -205,16 +205,11 @@ static bool awaits_deferred_body(Scanner *scanner);
 
 // Bash removes source continuations while reading backquotes, then the resulting command text can
 // contain another continuation. A remaining backslash can instead escape the next physical line's first character.
-// code-gauge-allow functionNcss -- Keep source escape removal and carried continuation state together.
+// code-gauge-allow functionCognitiveComplexity -- Keep source escape removal and carried continuation state together.
 static BackquotedBackslashes read_backquoted_run(Scanner *scanner, TSLexer *lexer, uint32_t count, bool join_lines, bool mark) {
     count = read_backslash_run(lexer, count, mark);
     BackquotedBackslashes result = {.run = classify_backslash_run(scanner, count, lexer->lookahead), .count = count};
     if (scanner->backtick_depth == 0 || lexer->lookahead != '\n') {
-        return result;
-    }
-    if (!join_lines) {
-        // One source pair leaves exactly one backslash to continue after the deferred body.
-        result.deferred_continuation = count == 2;
         return result;
     }
     uint32_t carried = 0;
@@ -222,8 +217,10 @@ static BackquotedBackslashes read_backquoted_run(Scanner *scanner, TSLexer *lexe
     while (lexer->lookahead == '\n') {
         carried += count / 2;
         bool removed = count % 2 != 0;
-        if (!removed && carried % 2 == 0) {
-            result.run = RUN_LEAVES_NEXT;
+        if (!removed && (!join_lines || carried % 2 == 0)) {
+            // Source escape removal precedes the inner command's deferred heredoc boundary.
+            result.deferred_continuation = !join_lines && !literal && carried == 1;
+            result.run = carried % 2 == 0 ? RUN_LEAVES_NEXT : RUN_ESCAPES_NEXT;
             result.count = count;
             result.empty = !literal && carried == 0;
             return result;
