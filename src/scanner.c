@@ -2770,6 +2770,7 @@ static bool is_closing_reserved_word(const char word[4]) {
 }
 
 static bool consume_further_word_continuations(TSLexer *lexer, enum TokenType concat);
+static void split_continuation(Scanner *scanner, TSLexer *lexer, bool in_word, bool in_regex);
 
 // After a line continuation inside a word: bash removes every backslash-newline before it splits words, so
 // further continuations right after this one are part of the token (`a\` + `\` + `b` is `ab`), which is a
@@ -2814,6 +2815,24 @@ static bool consume_further_word_continuations(TSLexer *lexer, enum TokenType co
         lexer->mark_end(lexer);
     }
     return false;
+}
+
+static bool finish_deferred_word_continuation(Scanner *scanner, TSLexer *lexer, bool regex) {
+    enum TokenType concat = regex ? REGEX_CONCAT : CONCAT;
+    if (lexer->lookahead == '\\' && !regex && scanner->backtick_depth > 0) {
+        bool can_join = scanner->joined_line || !awaits_deferred_body(scanner);
+        LoopSplice splice = skip_loop_word_splices(scanner, lexer, can_join);
+        if (splice == LOOP_SPLICE_DEFERRED) {
+            split_continuation(scanner, lexer, true, false);
+            return true;
+        }
+        if (splice != LOOP_SPLICE_DONE) {
+            lexer->result_symbol = concat;
+            return true;
+        }
+        lexer->mark_end(lexer);
+    }
+    return finish_word_continuations(scanner, lexer, concat, regex);
 }
 
 // Ends a line continuation's token at its backslash, since its newline ends the line after which a deferred
@@ -3098,7 +3117,7 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
         lexer->mark_end(lexer);
         if (scanner->split_continuation_in_word) {
             bool in_regex = scanner->split_continuation_in_regex;
-            return finish_word_continuations(scanner, lexer, in_regex ? REGEX_CONCAT : CONCAT, in_regex);
+            return finish_deferred_word_continuation(scanner, lexer, in_regex);
         }
         scanner->after_line_break = true;
         lexer->result_symbol = LINE_CONTINUATION;
