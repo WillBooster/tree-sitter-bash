@@ -773,23 +773,27 @@
           "type": "FIELD",
           "name": "operator",
           "content": {
-            "type": "NONKEYWORD_TOKEN",
-            "content": {
-              "type": "IMMEDIATE_TOKEN",
-              "content": {
-                "type": "CHOICE",
-                "members": [
-                  {
-                    "type": "STRING",
-                    "value": "="
-                  },
-                  {
-                    "type": "STRING",
-                    "value": "+="
-                  }
-                ]
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "ALIAS",
+                "content": {
+                  "type": "SYMBOL",
+                  "name": "_assignment_operator"
+                },
+                "named": false,
+                "value": "="
+              },
+              {
+                "type": "ALIAS",
+                "content": {
+                  "type": "SYMBOL",
+                  "name": "_append_assignment_operator"
+                },
+                "named": false,
+                "value": "+="
               }
-            }
+            ]
           }
         },
         {
@@ -5839,6 +5843,14 @@
     {
       "type": "SYMBOL",
       "name": "_loop_header_start"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_assignment_operator"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_append_assignment_operator"
     }
   ],
   "inline": [

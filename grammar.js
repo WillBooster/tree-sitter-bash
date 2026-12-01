@@ -161,6 +161,8 @@ module.exports = grammar({
     sym('_loop_for'),
     sym('_loop_select'),
     sym('_loop_header_start'),
+    sym('_assignment_operator'),
+    sym('_append_assignment_operator'),
   ],
 
   // Bash removes the backslash before `$` (and before `"` where the backquotes are inside double quotes)
@@ -306,7 +308,10 @@ module.exports = grammar({
     variable_assignment: ($) =>
       seq(
         field('name', choice(sym('variable_name'), $.subscript)),
-        field('operator', token.nonkeyword(token.immediate(choice('=', '+=')))),
+        field(
+          'operator',
+          choice(alias(sym('_assignment_operator'), '='), alias(sym('_append_assignment_operator'), '+='))
+        ),
         field('value', choice($._argument, $._hash_value, $.array, sym('_empty_value')))
       ),
 

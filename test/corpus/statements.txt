@@ -895,14 +895,18 @@ for i in 1; do :; in"stall" --version; done
         (word)))))
 
 ================================================================================
-An assignment name can start with a loop keyword before a continuation
+Assignments beginning with loop keywords can continue through the operator
 ================================================================================
 
 for i in a; do
   for\
 mat=plain
   select\
-ion=second
+ion+\
+=second
+  for\
+mat[0]\
++=array
 done
 
 --------------------------------------------------------------------------------
@@ -919,6 +923,12 @@ done
       (command
         (variable_assignment
           (variable_name)
+          (word)))
+      (command
+        (variable_assignment
+          (subscript
+            (variable_name)
+            (word))
           (word))))))
 
 ================================================================================

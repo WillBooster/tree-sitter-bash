@@ -55,6 +55,8 @@ enum TokenType {
     LOOP_FOR,
     LOOP_SELECT,
     LOOP_HEADER_START,
+    ASSIGNMENT_OPERATOR,
+    APPEND_ASSIGNMENT_OPERATOR,
 };
 
 enum { COMMAND_CLOSER_PENDING = 1, ARITHMETIC_DISTANCE = 0x80, ARITHMETIC_DISTANCE_MASK = 0x7f };
@@ -2440,6 +2442,22 @@ static void skip_parenthesized(TSLexer *lexer) {
     }
 }
 
+typedef enum {
+    LOOP_SPLICE_DONE,
+    LOOP_SPLICE_LITERAL,
+    LOOP_SPLICE_REWRITTEN,
+    LOOP_SPLICE_DEFERRED,
+    LOOP_SPLICE_QUOTE_ESCAPE,
+    LOOP_SPLICE_UNUSABLE,
+} LoopSplice;
+
+static LoopSplice skip_word_splices(Scanner *scanner, TSLexer *lexer, bool can_join);
+
+static bool skip_assignment_splices(Scanner *scanner, TSLexer *lexer) {
+    return lexer->lookahead != '\\' ||
+           skip_word_splices(scanner, lexer, scanner->joined_line || !awaits_deferred_body(scanner)) == LOOP_SPLICE_DONE;
+}
+
 // A name at a position where both an assignment and a word may start: `name=`, `name+=`, and
 // `name[…]=` are assignments, and otherwise the name may begin the literal text before a structured
 // extglob group (`foo@($x)`), in which `+(` is an extglob operator rather than an unfinished `+=`.
@@ -2454,10 +2472,11 @@ static bool scan_name_or_extglob_prefix(Scanner *scanner, TSLexer *lexer, const 
     }
     if (lexer->lookahead == '+') {
         advance(lexer);
-        if (lexer->lookahead == '=') {
+        bool had_splice = lexer->lookahead == '\\';
+        if (skip_assignment_splices(scanner, lexer) && lexer->lookahead == '=') {
             return true;
         }
-        if (!valid_symbols[EXTGLOB_PREFIX]) {
+        if (had_splice || !valid_symbols[EXTGLOB_PREFIX]) {
             return false;
         }
         if (lexer->lookahead == '(') {
@@ -2493,12 +2512,13 @@ static bool scan_name_or_extglob_prefix(Scanner *scanner, TSLexer *lexer, const 
             }
             advance(lexer);
         }
-        if (depth == 0 && lexer->lookahead == '+') {
+        if (depth != 0) return true;
+        if (!skip_assignment_splices(scanner, lexer)) return false;
+        if (lexer->lookahead == '+') {
             advance(lexer);
+            if (!skip_assignment_splices(scanner, lexer)) return false;
         }
-        if (depth != 0 || lexer->lookahead == '=') {
-            return true;
-        }
+        if (lexer->lookahead == '=') return true;
         return valid_symbols[EXTGLOB_PREFIX] && continue_extglob_prefix(scanner, lexer, true);
     }
     return valid_symbols[EXTGLOB_PREFIX] && continue_extglob_prefix(scanner, lexer, true);
@@ -2579,16 +2599,6 @@ static bool scan_timing_word(Scanner *scanner, TSLexer *lexer, const bool *valid
     return !joined && valid_symbols[EXTGLOB_PREFIX] && continue_extglob_prefix(scanner, lexer, true);
 }
 
-typedef enum {
-    LOOP_SPLICE_DONE,
-    LOOP_SPLICE_LITERAL,
-    LOOP_SPLICE_REWRITTEN,
-    LOOP_SPLICE_DEFERRED,
-    LOOP_SPLICE_QUOTE_ESCAPE,
-    LOOP_SPLICE_UNUSABLE,
-} LoopSplice;
-
-static LoopSplice skip_loop_word_splices(Scanner *scanner, TSLexer *lexer, bool can_join);
 static bool finish_loop_word(Scanner *scanner, TSLexer *lexer, enum TokenType symbol, bool can_join);
 static bool skip_loop_word_deferred_bodies(Scanner *scanner, TSLexer *lexer);
 static bool finish_deferred_loop_word(Scanner *scanner, TSLexer *lexer, enum TokenType symbol);
@@ -2653,7 +2663,7 @@ static bool continue_loop_word_as_command(Scanner *scanner, TSLexer *lexer, cons
         do {
             while (is_name_char(lexer->lookahead)) advance(lexer);
             if (lexer->lookahead != '\\') break;
-            if (skip_loop_word_splices(scanner, lexer, can_join) != LOOP_SPLICE_DONE) return false;
+            if (skip_word_splices(scanner, lexer, can_join) != LOOP_SPLICE_DONE) return false;
         } while (is_name_char(lexer->lookahead));
     }
     return scan_name_or_extglob_prefix(scanner, lexer, valid_symbols);
@@ -2678,7 +2688,7 @@ static bool scan_loop_keyword(Scanner *scanner, TSLexer *lexer, const bool *vali
     for (const char *part = word; *part; part++) {
         bool had_escape = lexer->lookahead == '\\';
         if (had_escape && may_be_command && !joined) lexer->mark_end(lexer);
-        LoopSplice splice = skip_loop_word_splices(scanner, lexer, can_join);
+        LoopSplice splice = skip_word_splices(scanner, lexer, can_join);
         if (splice != LOOP_SPLICE_DONE) {
             return may_be_command && !joined && finish_escaped_loop_word_as_command(scanner, lexer, valid_symbols, splice);
         }
@@ -2690,7 +2700,7 @@ static bool scan_loop_keyword(Scanner *scanner, TSLexer *lexer, const bool *vali
     }
     lexer->mark_end(lexer);
     bool had_escape = lexer->lookahead == '\\';
-    LoopSplice splice = skip_loop_word_splices(scanner, lexer, can_join);
+    LoopSplice splice = skip_word_splices(scanner, lexer, can_join);
     if (splice == LOOP_SPLICE_DEFERRED) return finish_deferred_loop_word(scanner, lexer, symbol);
     if (splice != LOOP_SPLICE_DONE) {
         return may_be_command && !joined && finish_escaped_loop_word_as_command(scanner, lexer, valid_symbols, splice);
@@ -2700,6 +2710,21 @@ static bool scan_loop_keyword(Scanner *scanner, TSLexer *lexer, const bool *vali
     return finish_loop_word(scanner, lexer, symbol, can_join) ||
            (may_be_command && next != '<' && next != '>' &&
             continue_loop_word_as_command(scanner, lexer, valid_symbols, joined, can_join));
+}
+
+static bool scan_assignment_operator(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
+    if (!skip_assignment_splices(scanner, lexer)) return false;
+    enum TokenType symbol = ASSIGNMENT_OPERATOR;
+    if (lexer->lookahead == '+') {
+        advance(lexer);
+        if (!skip_assignment_splices(scanner, lexer)) return false;
+        symbol = APPEND_ASSIGNMENT_OPERATOR;
+    }
+    if (!valid_symbols[symbol] || lexer->lookahead != '=') return false;
+    advance(lexer);
+    lexer->mark_end(lexer);
+    lexer->result_symbol = symbol;
+    return true;
 }
 
 // The general lexer can skip newlines as extras before an ordinary token.
@@ -2712,7 +2737,7 @@ static bool scan_loop_header_start(Scanner *scanner, TSLexer *lexer) {
         if (lexer->lookahead != '\\') {
             return !at_eof(lexer) && lexer->lookahead != '\n' && lexer->lookahead != '#';
         }
-        LoopSplice splice = skip_loop_word_splices(scanner, lexer, can_join);
+        LoopSplice splice = skip_word_splices(scanner, lexer, can_join);
         if (splice == LOOP_SPLICE_DONE) continue;
         if (splice != LOOP_SPLICE_DEFERRED) return true;
         if (!skip_loop_word_deferred_bodies(scanner, lexer)) return false;
@@ -2722,7 +2747,7 @@ static bool scan_loop_header_start(Scanner *scanner, TSLexer *lexer) {
 
 static bool finish_deferred_loop_word(Scanner *scanner, TSLexer *lexer, enum TokenType symbol) {
     return skip_loop_word_deferred_bodies(scanner, lexer) &&
-           skip_loop_word_splices(scanner, lexer, true) == LOOP_SPLICE_DONE &&
+           skip_word_splices(scanner, lexer, true) == LOOP_SPLICE_DONE &&
            finish_loop_word(scanner, lexer, symbol, true);
 }
 
@@ -2730,7 +2755,7 @@ static bool finish_loop_word(Scanner *scanner, TSLexer *lexer, enum TokenType sy
     int32_t c = lexer->lookahead;
     if (c == '<' || c == '>') {
         advance(lexer);
-        if (skip_loop_word_splices(scanner, lexer, can_join) == LOOP_SPLICE_DONE && lexer->lookahead == '(') return false;
+        if (skip_word_splices(scanner, lexer, can_join) == LOOP_SPLICE_DONE && lexer->lookahead == '(') return false;
     } else if (!(at_eof(lexer) || is_separator(c) || is_metacharacter(c) ||
                  (c == '`' && scanner->backtick_depth > 0))) {
         return false;
@@ -2739,7 +2764,7 @@ static bool finish_loop_word(Scanner *scanner, TSLexer *lexer, enum TokenType sy
     return true;
 }
 
-static LoopSplice skip_loop_word_splices(Scanner *scanner, TSLexer *lexer, bool can_join) {
+static LoopSplice skip_word_splices(Scanner *scanner, TSLexer *lexer, bool can_join) {
     while (lexer->lookahead == '\\') {
         LoopSplice splice = scan_loop_word_escape(scanner, lexer, can_join);
         if (splice != LOOP_SPLICE_DONE) return splice;
@@ -2850,7 +2875,7 @@ static bool finish_deferred_word_continuation(Scanner *scanner, TSLexer *lexer, 
     enum TokenType concat = regex ? REGEX_CONCAT : CONCAT;
     if (lexer->lookahead == '\\' && !regex && scanner->backtick_depth > 0) {
         bool can_join = scanner->joined_line || !awaits_deferred_body(scanner);
-        LoopSplice splice = skip_loop_word_splices(scanner, lexer, can_join);
+        LoopSplice splice = skip_word_splices(scanner, lexer, can_join);
         if (splice == LOOP_SPLICE_DEFERRED) {
             split_continuation(scanner, lexer, true, false);
             return true;
@@ -3155,6 +3180,9 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
 
     if (valid_symbols[LOOP_HEADER_START]) {
         return scan_loop_header_start(scanner, lexer);
+    }
+    if (valid_symbols[ASSIGNMENT_OPERATOR] || valid_symbols[APPEND_ASSIGNMENT_OPERATOR]) {
+        return scan_assignment_operator(scanner, lexer, valid_symbols);
     }
 
     if (valid_symbols[STRING_CONTENT] && lexer->lookahead != '`') {
