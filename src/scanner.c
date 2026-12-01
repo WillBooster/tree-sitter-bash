@@ -2571,33 +2571,59 @@ static bool scan_timing_word(Scanner *scanner, TSLexer *lexer, const bool *valid
     return !joined && valid_symbols[EXTGLOB_PREFIX] && continue_extglob_prefix(scanner, lexer, true);
 }
 
-typedef enum { LOOP_SPLICE_DONE, LOOP_SPLICE_LITERAL, LOOP_SPLICE_DEFERRED } LoopSplice;
+typedef enum { LOOP_SPLICE_DONE, LOOP_SPLICE_LITERAL, LOOP_SPLICE_DEFERRED, LOOP_SPLICE_UNUSABLE } LoopSplice;
 
 static LoopSplice skip_loop_word_splices(Scanner *scanner, TSLexer *lexer, bool can_join);
 static bool finish_loop_word(Scanner *scanner, TSLexer *lexer, enum TokenType symbol, bool can_join);
 static bool skip_loop_word_deferred_bodies(Scanner *scanner, TSLexer *lexer);
 static bool finish_deferred_loop_word(Scanner *scanner, TSLexer *lexer, enum TokenType symbol);
 
-// The embedding's C locale may differ from the script's. Non-ASCII characters can be part of a Bash name.
-static bool loop_variable_start(int32_t c) {
-    return is_ascii_alpha(c) || c == '_' || c >= 0x80;
-}
+static LoopSplice scan_loop_word_escape(Scanner *scanner, TSLexer *lexer, bool can_join);
 
-static bool loop_variable_character(int32_t c) {
-    return loop_variable_start(c) || is_ascii_digit(c);
-}
-
-static bool scan_loop_variable(Scanner *scanner, TSLexer *lexer) {
+// code-gauge-allow functionCognitiveComplexity -- The variable token must mark the last literal character before a splice or boundary.
+static bool scan_loop_variable(Scanner *scanner, TSLexer *lexer, bool consumed) {
     bool can_join = scanner->joined_line || !awaits_deferred_body(scanner);
-    do {
-        while (loop_variable_character(lexer->lookahead)) advance(lexer);
-        lexer->mark_end(lexer);
-        LoopSplice splice = skip_loop_word_splices(scanner, lexer, can_join);
-        if (splice != LOOP_SPLICE_DONE) {
-            return splice == LOOP_SPLICE_DEFERRED && finish_deferred_loop_word(scanner, lexer, LOOP_VARIABLE);
+    while (!at_eof(lexer)) {
+        int32_t c = lexer->lookahead;
+        if (c == '\\') {
+            LoopSplice splice = scan_loop_word_escape(scanner, lexer, can_join);
+            if (splice == LOOP_SPLICE_DEFERRED) {
+                return consumed && finish_deferred_loop_word(scanner, lexer, LOOP_VARIABLE);
+            }
+            if (splice == LOOP_SPLICE_DONE) continue;
+            if (splice == LOOP_SPLICE_UNUSABLE) return false;
+        } else if (is_word_break(c) || (!consumed && c == '#')) {
+            break;
+        } else if (is_extglob_operator(c) && (consumed || c != '!')) {
+            if (scan_word_extglob_operator(lexer) != GROUP_LITERAL) return false;
+        } else {
+            advance(lexer);
         }
-    } while (loop_variable_character(lexer->lookahead));
-    return finish_loop_word(scanner, lexer, LOOP_VARIABLE, can_join);
+        consumed = true;
+        lexer->mark_end(lexer);
+    }
+    return consumed && finish_loop_word(scanner, lexer, LOOP_VARIABLE, can_join);
+}
+
+// code-gauge-allow functionCognitiveComplexity -- Raw and backquoted escapes share these boundary states.
+static LoopSplice scan_loop_word_escape(Scanner *scanner, TSLexer *lexer, bool can_join) {
+    if (scanner->backtick_depth > 0) {
+        BackquotedBackslashes run = read_backquoted_run(scanner, lexer, 0, can_join, false);
+        if (run.deferred_continuation) return LOOP_SPLICE_DEFERRED;
+        if (run.joined && run.empty) return LOOP_SPLICE_DONE;
+        if (run.run == RUN_REMOVES_LAST) return LOOP_SPLICE_UNUSABLE;
+        if (run.run == RUN_LEAVES_NEXT) return LOOP_SPLICE_LITERAL;
+    } else {
+        advance(lexer);
+        if (lexer->lookahead == '\n') {
+            if (!can_join) return LOOP_SPLICE_DEFERRED;
+            advance(lexer);
+            return LOOP_SPLICE_DONE;
+        }
+    }
+    if (at_eof(lexer) || lexer->lookahead == '\n') return LOOP_SPLICE_UNUSABLE;
+    advance(lexer);
+    return LOOP_SPLICE_LITERAL;
 }
 
 static bool continue_loop_word_as_command(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
@@ -2649,19 +2675,10 @@ static bool finish_loop_word(Scanner *scanner, TSLexer *lexer, enum TokenType sy
     return true;
 }
 
-// code-gauge-allow functionCognitiveComplexity -- Both raw source splices and backquote escapes produce the same boundary states.
 static LoopSplice skip_loop_word_splices(Scanner *scanner, TSLexer *lexer, bool can_join) {
     while (lexer->lookahead == '\\') {
-        if (scanner->backtick_depth > 0) {
-            BackquotedBackslashes run = read_backquoted_run(scanner, lexer, 0, can_join, false);
-            if (run.deferred_continuation) return LOOP_SPLICE_DEFERRED;
-            if (!run.joined || !run.empty) return LOOP_SPLICE_LITERAL;
-        } else {
-            advance(lexer);
-            if (lexer->lookahead != '\n') return LOOP_SPLICE_LITERAL;
-            if (!can_join) return LOOP_SPLICE_DEFERRED;
-            advance(lexer);
-        }
+        LoopSplice splice = scan_loop_word_escape(scanner, lexer, can_join);
+        if (splice != LOOP_SPLICE_DONE) return splice;
     }
     return LOOP_SPLICE_DONE;
 }
@@ -2899,6 +2916,10 @@ static bool scan_backquoted_backslashes(Scanner *scanner, TSLexer *lexer, const 
         scanner->after_line_break = true;
         lexer->result_symbol = LINE_CONTINUATION;
         return true;
+    }
+    if (run == TEXT_GOES_ON && valid_symbols[LOOP_VARIABLE]) {
+        lexer->mark_end(lexer);
+        return scan_loop_variable(scanner, lexer, true);
     }
     if (run == TEXT_UNREADABLE || !valid_symbols[EXTGLOB_PREFIX]) {
         return false;
@@ -3258,6 +3279,11 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
                 lexer->result_symbol = LINE_CONTINUATION;
                 return true;
             }
+            if (valid_symbols[LOOP_VARIABLE]) {
+                advance(lexer);
+                lexer->mark_end(lexer);
+                return scan_loop_variable(scanner, lexer, true);
+            }
             if (valid_symbols[EXTGLOB_PREFIX]) {
                 advance(lexer);
                 return continue_extglob_prefix(scanner, lexer, true);
@@ -3368,8 +3394,8 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
         return valid_symbols[EXTGLOB_PREFIX] && continue_extglob_prefix(scanner, lexer, true);
     }
 
-    if (valid_symbols[LOOP_VARIABLE] && loop_variable_start(lexer->lookahead)) {
-        return scan_loop_variable(scanner, lexer);
+    if (valid_symbols[LOOP_VARIABLE] && !at_eof(lexer) && !is_word_break(lexer->lookahead) && lexer->lookahead != '#') {
+        return scan_loop_variable(scanner, lexer, false);
     }
     if (valid_symbols[LOOP_DO] && lexer->lookahead == 'd') {
         return scan_loop_keyword(scanner, lexer, valid_symbols, LOOP_DO, "do");
