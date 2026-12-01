@@ -196,6 +196,7 @@ typedef struct {
     uint32_t count;
     bool joined;
     bool empty;
+    bool deferred_continuation;
 } BackquotedBackslashes;
 
 static bool awaits_deferred_body(Scanner *scanner);
@@ -205,7 +206,12 @@ static bool awaits_deferred_body(Scanner *scanner);
 static BackquotedBackslashes read_backquoted_run(Scanner *scanner, TSLexer *lexer, uint32_t count, bool join_lines, bool mark) {
     count = read_backslash_run(lexer, count, mark);
     BackquotedBackslashes result = {.run = classify_backslash_run(scanner, count, lexer->lookahead), .count = count};
-    if (!join_lines || scanner->backtick_depth == 0 || lexer->lookahead != '\n') {
+    if (scanner->backtick_depth == 0 || lexer->lookahead != '\n') {
+        return result;
+    }
+    if (!join_lines) {
+        // One source pair leaves exactly one backslash to continue after the deferred body.
+        result.deferred_continuation = count == 2;
         return result;
     }
     uint32_t carried = 0;
@@ -237,7 +243,15 @@ static BackquotedBackslashes read_backquoted_run(Scanner *scanner, TSLexer *lexe
     return result;
 }
 
-typedef enum { TEXT_GOES_ON, TEXT_ENDS, TEXT_ENDS_AT_RUN, TEXT_UNREADABLE, TEXT_CONTINUED, TEXT_CONTINUED_END } BackquotedRun;
+typedef enum {
+    TEXT_GOES_ON,
+    TEXT_ENDS,
+    TEXT_ENDS_AT_RUN,
+    TEXT_UNREADABLE,
+    TEXT_CONTINUED,
+    TEXT_CONTINUED_END,
+    TEXT_DEFERRED_CONTINUATION,
+} BackquotedRun;
 
 // After a backslash that bash removes inside backquotes, which is a token of its own.
 static bool finish_backquote_escape(TSLexer *lexer, const bool *valid_symbols) {
@@ -252,6 +266,9 @@ static bool finish_backquote_escape(TSLexer *lexer, const bool *valid_symbols) {
 static BackquotedRun read_word_backslashes(Scanner *scanner, TSLexer *lexer, uint32_t count, bool *rewritten) {
     BackquotedBackslashes result = read_backquoted_run(scanner, lexer, count,
                                                        scanner->joined_line || !awaits_deferred_body(scanner), true);
+    if (result.deferred_continuation) {
+        return TEXT_DEFERRED_CONTINUATION;
+    }
     count = result.count;
     BackslashRun run = result.run;
     *rewritten |= result.joined || (run == RUN_LEAVES_NEXT && count % 2 != 0);
@@ -2364,7 +2381,7 @@ static GroupKind scan_word_extglob_operator(TSLexer *lexer) {
 }
 
 static bool word_backslash_continues(BackquotedRun run) {
-    return run == TEXT_GOES_ON || run == TEXT_CONTINUED;
+    return run == TEXT_GOES_ON || run == TEXT_CONTINUED || run == TEXT_DEFERRED_CONTINUATION;
 }
 
 static bool finish_word_backslash_prefix(TSLexer *lexer, BackquotedRun run, bool consumed) {
@@ -2553,10 +2570,12 @@ static bool scan_timing_word(Scanner *scanner, TSLexer *lexer, const bool *valid
     return !joined && valid_symbols[EXTGLOB_PREFIX] && continue_extglob_prefix(scanner, lexer, true);
 }
 
-static bool skip_loop_word_splices(Scanner *scanner, TSLexer *lexer, bool can_join);
+typedef enum { LOOP_SPLICE_DONE, LOOP_SPLICE_LITERAL, LOOP_SPLICE_DEFERRED } LoopSplice;
+
+static LoopSplice skip_loop_word_splices(Scanner *scanner, TSLexer *lexer, bool can_join);
 static bool finish_loop_word(Scanner *scanner, TSLexer *lexer, enum TokenType symbol, bool can_join);
 static bool skip_loop_word_deferred_bodies(Scanner *scanner, TSLexer *lexer);
-static bool finish_deferred_loop_word(Scanner *scanner, TSLexer *lexer, enum TokenType symbol, bool can_join);
+static bool finish_deferred_loop_word(Scanner *scanner, TSLexer *lexer, enum TokenType symbol);
 
 // The embedding's C locale may differ from the script's. Non-ASCII characters can be part of a Bash name.
 static bool loop_variable_start(int32_t c) {
@@ -2572,8 +2591,9 @@ static bool scan_loop_variable(Scanner *scanner, TSLexer *lexer) {
     do {
         while (loop_variable_character(lexer->lookahead)) advance(lexer);
         lexer->mark_end(lexer);
-        if (!skip_loop_word_splices(scanner, lexer, can_join)) {
-            return finish_deferred_loop_word(scanner, lexer, LOOP_VARIABLE, can_join);
+        LoopSplice splice = skip_loop_word_splices(scanner, lexer, can_join);
+        if (splice != LOOP_SPLICE_DONE) {
+            return splice == LOOP_SPLICE_DEFERRED && finish_deferred_loop_word(scanner, lexer, LOOP_VARIABLE);
         }
     } while (loop_variable_character(lexer->lookahead));
     return finish_loop_word(scanner, lexer, LOOP_VARIABLE, can_join);
@@ -2583,27 +2603,28 @@ static bool scan_loop_keyword(Scanner *scanner, TSLexer *lexer, enum TokenType s
     bool can_join = scanner->joined_line || !awaits_deferred_body(scanner);
     const char *word = symbol == LOOP_DO ? "do" : symbol == LOOP_IN ? "in" : "{";
     for (const char *part = word; *part; part++) {
-        if (!skip_loop_word_splices(scanner, lexer, can_join) || lexer->lookahead != *part) return false;
+        if (skip_loop_word_splices(scanner, lexer, can_join) != LOOP_SPLICE_DONE || lexer->lookahead != *part) return false;
         advance(lexer);
     }
     lexer->mark_end(lexer);
-    if (!skip_loop_word_splices(scanner, lexer, can_join)) {
-        return finish_deferred_loop_word(scanner, lexer, symbol, can_join);
+    LoopSplice splice = skip_loop_word_splices(scanner, lexer, can_join);
+    if (splice != LOOP_SPLICE_DONE) {
+        return splice == LOOP_SPLICE_DEFERRED && finish_deferred_loop_word(scanner, lexer, symbol);
     }
     return finish_loop_word(scanner, lexer, symbol, can_join);
 }
 
-static bool finish_deferred_loop_word(Scanner *scanner, TSLexer *lexer, enum TokenType symbol, bool can_join) {
-    if (can_join || scanner->backtick_depth > 0 || lexer->lookahead != '\n' ||
-        !skip_loop_word_deferred_bodies(scanner, lexer)) return false;
-    return skip_loop_word_splices(scanner, lexer, true) && finish_loop_word(scanner, lexer, symbol, true);
+static bool finish_deferred_loop_word(Scanner *scanner, TSLexer *lexer, enum TokenType symbol) {
+    return skip_loop_word_deferred_bodies(scanner, lexer) &&
+           skip_loop_word_splices(scanner, lexer, true) == LOOP_SPLICE_DONE &&
+           finish_loop_word(scanner, lexer, symbol, true);
 }
 
 static bool finish_loop_word(Scanner *scanner, TSLexer *lexer, enum TokenType symbol, bool can_join) {
     int32_t c = lexer->lookahead;
     if (c == '<' || c == '>') {
         advance(lexer);
-        if (skip_loop_word_splices(scanner, lexer, can_join) && lexer->lookahead == '(') return false;
+        if (skip_loop_word_splices(scanner, lexer, can_join) == LOOP_SPLICE_DONE && lexer->lookahead == '(') return false;
     } else if (!(at_eof(lexer) || is_separator(c) || is_metacharacter(c) ||
                  (c == '`' && scanner->backtick_depth > 0))) {
         return false;
@@ -2612,18 +2633,20 @@ static bool finish_loop_word(Scanner *scanner, TSLexer *lexer, enum TokenType sy
     return true;
 }
 
-static bool skip_loop_word_splices(Scanner *scanner, TSLexer *lexer, bool can_join) {
+static LoopSplice skip_loop_word_splices(Scanner *scanner, TSLexer *lexer, bool can_join) {
     while (lexer->lookahead == '\\') {
         if (scanner->backtick_depth > 0) {
             BackquotedBackslashes run = read_backquoted_run(scanner, lexer, 0, can_join, false);
-            if (!run.joined || !run.empty) return false;
+            if (run.deferred_continuation) return LOOP_SPLICE_DEFERRED;
+            if (!run.joined || !run.empty) return LOOP_SPLICE_LITERAL;
         } else {
             advance(lexer);
-            if (lexer->lookahead != '\n' || !can_join) return false;
+            if (lexer->lookahead != '\n') return LOOP_SPLICE_LITERAL;
+            if (!can_join) return LOOP_SPLICE_DEFERRED;
             advance(lexer);
         }
     }
-    return true;
+    return LOOP_SPLICE_DONE;
 }
 
 // Look past the bodies without consuming them in the parse. The token end remains before the splice.
@@ -2851,6 +2874,10 @@ static bool scan_backquoted_backslashes(Scanner *scanner, TSLexer *lexer, const 
     if (run == TEXT_ENDS_AT_RUN) {
         return finish_backquote_escape(lexer, valid_symbols);
     }
+    if (run == TEXT_DEFERRED_CONTINUATION) {
+        split_continuation(scanner, lexer, false, false);
+        return true;
+    }
     if (run == TEXT_CONTINUED || run == TEXT_CONTINUED_END) {
         scanner->after_line_break = true;
         lexer->result_symbol = LINE_CONTINUATION;
@@ -3052,9 +3079,13 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
                 lexer->result_symbol = LINE_CONTINUATION;
                 return true;
             }
-            if (scanner->backtick_depth > 0 && !regex &&
-                (scanner->joined_line || !awaits_deferred_body(scanner))) {
-                BackquotedBackslashes run = read_backquoted_run(scanner, lexer, 1, true, false);
+            if (scanner->backtick_depth > 0 && !regex) {
+                bool can_join = scanner->joined_line || !awaits_deferred_body(scanner);
+                BackquotedBackslashes run = read_backquoted_run(scanner, lexer, 1, can_join, false);
+                if (run.deferred_continuation) {
+                    split_continuation(scanner, lexer, true, false);
+                    return true;
+                }
                 if (run.joined && run.empty) {
                     lexer->mark_end(lexer);
                     return finish_word_continuations(scanner, lexer, concat, false);
