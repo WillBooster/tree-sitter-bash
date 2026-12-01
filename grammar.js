@@ -535,9 +535,9 @@ module.exports = grammar({
 
     do_group: ($) => doGroup(optional($._terminated_statements), 'do'),
 
-    _for_do_group: ($) => doGroup($._terminated_statements, alias(sym('_loop_do'), 'do')),
+    _for_do_group: ($) => doGroup(optional($._terminated_statements), alias(sym('_loop_do'), 'do')),
 
-    _for_brace_group: ($) => compoundStatement($._terminated_statements, alias(sym('_loop_brace'), '{')),
+    _for_brace_group: ($) => compoundStatement(optional($._terminated_statements), alias(sym('_loop_brace'), '{')),
 
     for_statement: ($) =>
       seq(
