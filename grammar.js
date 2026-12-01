@@ -522,13 +522,9 @@ module.exports = grammar({
         field('body', $.do_group)
       ),
 
-    do_group: ($) =>
-      seq(
-        optional(sym('_backtick_comment_boundary')),
-        alias(sym('_loop_do'), 'do'),
-        optional($._terminated_statements),
-        'done'
-      ),
+    do_group: ($) => doGroup($._terminated_statements, 'do'),
+
+    _for_do_group: ($) => doGroup($._terminated_statements, alias(sym('_loop_do'), 'do')),
 
     for_statement: ($) =>
       seq(
@@ -546,9 +542,9 @@ module.exports = grammar({
               )
             ),
             $._sequential_separator,
-            field('body', choice($.do_group, $.compound_statement))
+            field('body', choice(alias($._for_do_group, $.do_group), $.compound_statement))
           ),
-          field('body', $.do_group)
+          field('body', alias($._for_do_group, $.do_group))
         )
       ),
 
@@ -565,7 +561,7 @@ module.exports = grammar({
         sym('_substitution_end'),
         token.nonkeyword('))'),
         optional($._sequential_separator),
-        field('body', choice($.do_group, $.compound_statement))
+        field('body', choice(alias($._for_do_group, $.do_group), $.compound_statement))
       ),
 
     case_statement: ($) =>
@@ -1077,6 +1073,14 @@ module.exports = grammar({
     comment: () => choice(token(prec(-10, /#.*/)), sym('_joined_comment'), sym('_backtick_comment')),
   },
 });
+
+/**
+ * @param {Parameters<typeof seq>[number]} statements
+ * @param {Parameters<typeof seq>[number]} start
+ */
+function doGroup(statements, start) {
+  return seq(optional(sym('_backtick_comment_boundary')), start, optional(statements), 'done');
+}
 
 /**
  * A regular expression matching any single character except the given ones.
