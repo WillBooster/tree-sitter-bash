@@ -2385,3 +2385,54 @@ done
               (string
                 (simple_expansion
                   (variable_name))))))))))
+
+================================================================================
+An assignment name can continue after a deferred heredoc
+================================================================================
+
+out=`
+for i in a; do
+  v=$(cat <<'X'; cat <<Y
+first
+X); ite\\
+payload
+Y
+m+=plain
+done
+`
+
+--------------------------------------------------------------------------------
+
+(program
+  (command
+    (variable_assignment
+      (variable_name)
+      (command_substitution
+        (for_statement
+          (variable_name)
+          (word)
+          (do_group
+            (command
+              (variable_assignment
+                (variable_name)
+                (command_substitution
+                  (command
+                    (command_name
+                      (word))
+                    (heredoc_redirect
+                      (heredoc_start)))
+                  (command
+                    (command_name
+                      (word))
+                    (heredoc_redirect
+                      (heredoc_start)))
+                  (heredoc_body
+                    (heredoc_content)
+                    (heredoc_end)))))
+            (command
+              (variable_assignment
+                (variable_name
+                  (heredoc_body
+                    (heredoc_content)
+                    (heredoc_end)))
+                (word)))))))))
