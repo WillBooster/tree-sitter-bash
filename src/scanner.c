@@ -633,6 +633,7 @@ typedef struct {
 typedef struct {
     uint32_t start;
     uint32_t end;
+    uint32_t printed_end;
     bool raw_heredoc;
 } SubstitutionProbeSpan;
 
@@ -747,7 +748,9 @@ static SubstitutionProbeResult probe_substitution(SubstitutionProbeInput *input,
         bool body = active != UINT32_MAX;
         uint32_t body_end = input->position;
         if (comments && line_start && body && probe_heredoc_end(input, array_get(&heredocs, active))) {
-            array_get(&input->heredoc_bodies, array_get(&heredocs, active)->body_span_index)->end = body_end;
+            SubstitutionProbeSpan *span = array_get(&input->heredoc_bodies, array_get(&heredocs, active)->body_span_index);
+            span->end = body_end;
+            span->printed_end = input->position;
             for (uint32_t i = body_end; i < input->position; i++) {
                 int32_t text = *array_get(&input->buffered, i);
                 result.reconcile = result.reconcile || text == '(' || text == ')' || text == '\'' ||
@@ -1337,7 +1340,8 @@ static SubstitutionProbeResult probe_substitution(SubstitutionProbeInput *input,
     for (uint32_t i = 0; i < heredocs.size; i++) {
         SubstitutionProbeHeredoc *heredoc = array_get(&heredocs, i);
         if (comments && heredoc->started) {
-            array_get(&input->heredoc_bodies, heredoc->body_span_index)->end = input->position;
+            SubstitutionProbeSpan *span = array_get(&input->heredoc_bodies, heredoc->body_span_index);
+            span->end = span->printed_end = input->position;
         }
         array_delete(&heredoc->delimiter);
     }
@@ -2480,10 +2484,10 @@ static bool skip_raw_command_noncode(SubstitutionProbeInput *input, uint32_t *po
 
 // Bash's assignment check balances raw parentheses inside `$()` before resuming the bracket count.
 // code-gauge-allow functionCognitiveComplexity -- Parenthesis, quote and comment boundaries share one source cursor.
-static uint32_t raw_command_end(SubstitutionProbeInput *input, uint32_t start, uint32_t end, RawCommandMode mode) {
+static uint32_t raw_command_end(SubstitutionProbeInput *input, uint32_t content_start, uint32_t end, RawCommandMode mode) {
     uint32_t depth = 1;
     int32_t quote = 0;
-    uint32_t i = start + 2;
+    uint32_t i = content_start;
     bool word_start = true;
     while (i < end) {
         if (!quote && skip_raw_command_noncode(input, &i, end, mode, word_start)) continue;
@@ -2523,13 +2527,20 @@ static uint32_t probe_heredoc_delimited_end(SubstitutionProbeInput *input, uint3
     return result.complete ? nested.position : 0;
 }
 
-static uint32_t raw_heredoc_expansion_end(SubstitutionProbeInput *input, uint32_t start, uint32_t end,
+static uint32_t raw_heredoc_expansion_end(SubstitutionProbeInput *input, uint32_t opener, uint32_t end,
                                            RawCommandMode mode) {
-    if (input->buffered.contents[start + 1] == '{') return probe_heredoc_delimited_end(input, start + 2, end, '}');
-    uint32_t raw_end = raw_command_end(input, start, end, mode);
+    if (input->buffered.contents[opener] == '{') return probe_heredoc_delimited_end(input, opener + 1, end, '}');
+    uint32_t raw_end = raw_command_end(input, opener + 1, end, mode);
     if (raw_end) return raw_end;
     // A tight comment can hide the closer from Bash's raw matcher even though the shell found it.
-    return probe_heredoc_delimited_end(input, start + 2, end, ')') ? end : 0;
+    return probe_heredoc_delimited_end(input, opener + 1, end, ')') ? end : 0;
+}
+
+static uint32_t heredoc_expansion_opener(const int32_t *source, uint32_t next, uint32_t end, RawCommandMode mode) {
+    if (mode == RAW_COMMAND_HEREDOC_EXPANDING) {
+        while (next + 1 < end && source[next] == '\\' && source[next + 1] == '\n') next += 2;
+    }
+    return next < end && (source[next] == '(' || source[next] == '{') ? next : 0;
 }
 
 // Bash tests the bracket balance against the printed heredoc text.
@@ -2547,11 +2558,16 @@ static void count_heredoc_subscript_brackets(SubstitutionProbeInput *input, Subs
         uint32_t closing;
         if (c == '\'' || c == '"' || c == '`') {
             closing = probe_heredoc_delimited_end(input, i + 1, span.end, (uint8_t)c);
-        } else if (c == '$' && i + 1 < span.end && (source[i + 1] == '(' || source[i + 1] == '{')) {
+        } else if (c == '$') {
             while (first_body + 1 < after_bodies && input->heredoc_bodies.contents[first_body + 1].start <= i) first_body++;
             RawCommandMode mode = input->heredoc_bodies.contents[first_body].raw_heredoc
                                       ? RAW_COMMAND_HEREDOC_LITERAL : RAW_COMMAND_HEREDOC_EXPANDING;
-            closing = raw_heredoc_expansion_end(input, i, span.end, mode);
+            uint32_t opener = heredoc_expansion_opener(source, i + 1, span.end, mode);
+            if (!opener) {
+                i++;
+                continue;
+            }
+            closing = raw_heredoc_expansion_end(input, opener, span.end, mode);
         } else {
             *depth += (c == '[') - (c == ']');
             i++;
@@ -2582,7 +2598,9 @@ static bool count_process_heredoc_brackets(SubstitutionProbeInput *input, uint32
         SubstitutionProbeSpan next = input->heredoc_bodies.contents[index];
         if (next.end < next.start || !adjacent_substitution_heredocs(input->buffered.contents, span.end, next.start)) break;
         span.end = next.end;
+        span.printed_end = next.printed_end;
     }
+    span.end = span.printed_end;
     count_heredoc_subscript_brackets(input, span, first_body, index, depth);
     *position = span.end;
     input->heredoc_body_index = index;
@@ -2599,7 +2617,7 @@ static void count_process_subscript_brackets(SubstitutionProbeInput *input, uint
         uint32_t start = i;
         if (skip_probe_span(input->quote_substitutions.contents, input->quote_substitutions.size, &input->quote_substitution_index, &i)) {
             if (!quote && input->buffered.contents[start + 1] == '(') {
-                uint32_t end = raw_command_end(input, start, i, RAW_COMMAND_SOURCE);
+                uint32_t end = raw_command_end(input, start + 2, i, RAW_COMMAND_SOURCE);
                 if (end) i = end;
             }
             continue;
