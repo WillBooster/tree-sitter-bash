@@ -2505,18 +2505,27 @@ static uint32_t raw_heredoc_quote_end(const int32_t *source, uint32_t start, uin
     return 0;
 }
 
-static uint32_t raw_heredoc_parameter_end(SubstitutionProbeInput *input, uint32_t start, uint32_t end) {
+static uint32_t bounded_heredoc_expansion_end(SubstitutionProbeInput *input, uint32_t start, uint32_t end,
+                                              uint8_t delimiter) {
     SubstitutionProbeInput nested = {
         .lexer = input->lexer,
         .buffered = input->buffered,
         .position = start + 2,
         .limit = end,
-        .bounded_delimiter = '}',
+        .bounded_delimiter = delimiter,
     };
     SubstitutionProbeResult result = probe_substitution(&nested, true, false, false);
     nested.buffered = (CodePoints)array_new();
     delete_substitution_probe(&nested);
     return result.complete ? nested.position : 0;
+}
+
+static uint32_t raw_heredoc_expansion_end(SubstitutionProbeInput *input, uint32_t start, uint32_t end) {
+    if (input->buffered.contents[start + 1] == '{') return bounded_heredoc_expansion_end(input, start, end, '}');
+    uint32_t raw_end = raw_command_end(input, start, end, true);
+    if (raw_end) return raw_end;
+    // A tight comment can hide the closer from Bash's raw matcher even though the shell found it.
+    return bounded_heredoc_expansion_end(input, start, end, ')') ? end : 0;
 }
 
 // Bash's assignment check sees the printed heredoc text, including unmatched quotes as literal data.
@@ -2543,8 +2552,7 @@ static void count_heredoc_subscript_brackets(SubstitutionProbeInput *input, Subs
         if (match_delimiters && c == '$' && i + 1 < span.end) {
             int32_t next = source[i + 1];
             if (next == '(' || next == '{') {
-                uint32_t end = next == '(' ? raw_command_end(input, i, span.end, true)
-                                           : raw_heredoc_parameter_end(input, i, span.end);
+                uint32_t end = raw_heredoc_expansion_end(input, i, span.end);
                 if (end) {
                     i = end;
                     continue;
