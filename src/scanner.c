@@ -627,6 +627,7 @@ typedef struct {
     CodePoints buffered;
     uint32_t position;
     uint32_t limit;
+    bool command_content;
     Array(uint32_t) arithmetic_commands;
     uint32_t arithmetic_command_index;
     Array(SubstitutionProbeSpan) command_comments;
@@ -710,7 +711,8 @@ static void probe_ansi_c_escape(SubstitutionProbeInput *input, CodePoints *out);
 static SubstitutionProbeResult probe_substitution_parenthesis(SubstitutionProbeInput *input, bool comments, bool recover_assignment, bool recover_case) {
     SubstitutionProbeResult result = {.arithmetic = true, .safe_distance = ARITHMETIC_DISTANCE_MASK};
     Array(SubstitutionProbeFrame) delimiters = array_new();
-    array_push(&delimiters, ((SubstitutionProbeFrame){.delimiter = ')'}));
+    uint16_t root_delimiter = ')' | (input->command_content ? COMMAND_CONTEXT : 0);
+    array_push(&delimiters, ((SubstitutionProbeFrame){.delimiter = root_delimiter}));
     uint32_t depth = 0;
     uint32_t command_depth = 0;
     Array(SubstitutionProbeHeredoc) heredocs = array_new();
@@ -913,6 +915,10 @@ static SubstitutionProbeResult probe_substitution_parenthesis(SubstitutionProbeI
             }
             word_start = delimiter == ')' && !frame.substitution &&
                          !(frame.delimiter & (AMBIGUOUS_PAREN | WORD_PAREN | WORD_END_PAREN));
+            if (input->command_content && delimiters.size == 0) {
+                result.complete = true;
+                break;
+            }
             bool unjoined_escape = false;
             if (delimiters.size == 0 || (frame.delimiter & AMBIGUOUS_PAREN)) {
                 while (probe_lookahead(input) == '\\') {
@@ -1105,7 +1111,12 @@ static SubstitutionProbeResult probe_substitution_parenthesis(SubstitutionProbeI
                 if (substitution) {
                     depth++;
                 }
-                array_push(&delimiters, ((SubstitutionProbeFrame){.delimiter = next, .substitution = substitution}));
+                uint32_t quote_substitution = 0;
+                if (input->command_content && next == '}') {
+                    array_push(&input->quote_substitutions, ((SubstitutionProbeSpan){.start = input->position - 2}));
+                    quote_substitution = input->quote_substitutions.size;
+                }
+                array_push(&delimiters, ((SubstitutionProbeFrame){.delimiter = next, .substitution = substitution, .quote_substitution = quote_substitution}));
             } else if (!quoted && probe_lookahead(input) == '\'') {
                 uint8_t quote = !comments && body ? '\'' : ANSI_SINGLE_QUOTE;
                 array_push(&delimiters, ((SubstitutionProbeFrame){.delimiter = quote}));
@@ -1633,6 +1644,15 @@ static bool probe_word_boundary(SubstitutionProbeInput *input) {
     return boundary;
 }
 
+static void delete_substitution_probe(SubstitutionProbeInput *input) {
+    array_delete(&input->quote_substitutions);
+    array_delete(&input->heredoc_bodies);
+    array_delete(&input->normalized_spans);
+    array_delete(&input->command_comments);
+    array_delete(&input->arithmetic_commands);
+    array_delete(&input->buffered);
+}
+
 static bool scan_substitution_start_after_dollar(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
     if (lexer->lookahead != '(' || serialized_size(scanner) + CLOSER_SIZE > TREE_SITTER_SERIALIZATION_BUFFER_SIZE) {
         return false;
@@ -1688,12 +1708,7 @@ static bool scan_substitution_start_after_dollar(Scanner *scanner, TSLexer *lexe
                 arithmetic = false;
             }
         }
-        array_delete(&input.quote_substitutions);
-        array_delete(&input.heredoc_bodies);
-        array_delete(&input.normalized_spans);
-        array_delete(&input.command_comments);
-        array_delete(&input.arithmetic_commands);
-        array_delete(&input.buffered);
+        delete_substitution_probe(&input);
     }
     if (arithmetic && valid_symbols[ARITHMETIC_SUBSTITUTION_START]) {
         array_push(&scanner->closers, ARITHMETIC_DISTANCE | safe_distance);
@@ -2421,43 +2436,74 @@ static void skip_quoted(TSLexer *lexer) {
     advance(lexer);
 }
 
-// Process substitutions contribute unquoted brackets to Bash's assignment check.
-// code-gauge-allow functionCognitiveComplexity -- The bracket probe shares one quote and comment scan with the parentheses reader.
-// code-gauge-allow functionNcss -- Keep the offset and word boundary tied to the same lexer cursor.
-static bool skip_parenthesized(TSLexer *lexer, uint32_t *subscript_depth) {
-    uint32_t depth = 0;
-    bool word_start = true;
-    while (!at_eof(lexer)) {
-        int32_t c = lexer->lookahead;
-        if (c == '\'' || c == '"' || c == '`') {
-            skip_quoted(lexer);
-            word_start = false;
-            continue;
-        }
-        if (c == '\\') {
-            advance(lexer);
-            if (at_eof(lexer)) return false;
-            if (lexer->lookahead != '\n') word_start = false;
-            advance(lexer);
-            continue;
-        }
-        if (subscript_depth && c == '#' && word_start) {
-            while (!at_eof(lexer) && lexer->lookahead != '\n') advance(lexer);
-            continue;
-        }
-        if (c == '(') {
+static bool skip_probe_span(const SubstitutionProbeSpan *spans, uint32_t size, uint32_t *index, uint32_t *position) {
+    while (*index < size && spans[*index].start < *position) (*index)++;
+    if (*index == size || spans[*index].start != *position || spans[*index].end == 0) return false;
+    *position = spans[*index].end;
+    (*index)++;
+    return true;
+}
+
+// Bash's assignment check balances raw parentheses inside `$()` before resuming the bracket count.
+// code-gauge-allow functionCognitiveComplexity -- Parenthesis, quote and comment boundaries share one source cursor.
+static uint32_t raw_command_end(SubstitutionProbeInput *input, uint32_t start, uint32_t end) {
+    uint32_t depth = 1;
+    int32_t quote = 0;
+    uint32_t i = start + 2;
+    while (i < end) {
+        if (!quote && skip_probe_span(input->command_comments.contents, input->command_comments.size, &input->command_comment_index, &i)) continue;
+        int32_t c = input->buffered.contents[i++];
+        if (c == '\\' && quote != '\'') {
+            i++;
+        } else if (quote) {
+            if (c == quote) quote = 0;
+        } else if (c == '\'' || c == '"' || c == '`') {
+            quote = c;
+        } else if (c == '(') {
             depth++;
         } else if (c == ')' && --depth == 0) {
-            advance(lexer);
-            return true;
+            return i;
         }
-        if (subscript_depth && *subscript_depth > 0) {
-            *subscript_depth += (c == '[') - (c == ']');
-        }
-        word_start = is_separator(c) || is_metacharacter(c);
-        advance(lexer);
     }
-    return false;
+    return end;
+}
+
+// Bash counts unquoted brackets in a process substitution's words, outside nested substitutions.
+// code-gauge-allow functionCognitiveComplexity -- Keep expansion spans, raw quotes and brackets in one forward pass.
+static void count_process_subscript_brackets(SubstitutionProbeInput *input, uint32_t *depth) {
+    int32_t quote = 0;
+    uint32_t i = 0;
+    while (*depth > 0 && i < input->position) {
+        uint32_t start = i;
+        if (skip_probe_span(input->quote_substitutions.contents, input->quote_substitutions.size, &input->quote_substitution_index, &i)) {
+            if (!quote && input->buffered.contents[start + 1] == '(') {
+                i = raw_command_end(input, start, i);
+            }
+            continue;
+        }
+        if (!quote && skip_probe_span(input->command_comments.contents, input->command_comments.size, &input->command_comment_index, &i)) continue;
+        int32_t c = *array_get(&input->buffered, i);
+        i++;
+        if (c == '\\' && quote != '\'') {
+            i++;
+        } else if (quote) {
+            if (c == quote) quote = 0;
+        } else if (c == '\'' || c == '"' || c == '`') {
+            quote = c;
+        } else {
+            *depth += (c == '[') - (c == ']');
+        }
+    }
+}
+
+static bool skip_subscript_substitution(TSLexer *lexer, uint32_t *word_brackets) {
+    advance(lexer);
+    SubstitutionProbeInput input = {.lexer = lexer, .command_content = true};
+    SubstitutionProbeResult result = probe_substitution_parenthesis(&input, true, false, false);
+    if (result.complete && word_brackets) count_process_subscript_brackets(&input, word_brackets);
+    bool complete = result.complete && input.position == input.buffered.size;
+    delete_substitution_probe(&input);
+    return complete;
 }
 
 typedef enum {
@@ -2601,11 +2647,8 @@ static SubscriptProbe scan_subscript(Scanner *scanner, TSLexer *lexer) {
 static bool scan_subscript_substitution(TSLexer *lexer, int32_t opening, SubscriptProbe *probe) {
     advance(lexer);
     if (lexer->lookahead != '(') return true;
-    if (opening == '$') {
-        skip_parenthesized(lexer, NULL);
-        return true;
-    }
-    bool complete = skip_parenthesized(lexer, &probe->word_brackets);
+    uint32_t *word_brackets = opening == '$' ? NULL : &probe->word_brackets;
+    bool complete = skip_subscript_substitution(lexer, word_brackets);
     probe->word_closed_early |= probe->word_brackets == 0;
     return complete;
 }
