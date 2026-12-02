@@ -2495,22 +2495,12 @@ static uint32_t raw_command_end(SubstitutionProbeInput *input, uint32_t start, u
     return 0;
 }
 
-static uint32_t raw_heredoc_quote_end(const int32_t *source, uint32_t start, uint32_t end) {
-    int32_t quote = source[start];
-    for (uint32_t i = start + 1; i < end; i++) {
-        int32_t c = source[i];
-        if (c == '\\' && quote != '\'') i++;
-        else if (c == quote) return i + 1;
-    }
-    return 0;
-}
-
-static uint32_t bounded_heredoc_expansion_end(SubstitutionProbeInput *input, uint32_t start, uint32_t end,
-                                              uint8_t delimiter) {
+static uint32_t probe_heredoc_delimited_end(SubstitutionProbeInput *input, uint32_t content_start, uint32_t end,
+                                           uint8_t delimiter) {
     SubstitutionProbeInput nested = {
         .lexer = input->lexer,
         .buffered = input->buffered,
-        .position = start + 2,
+        .position = content_start,
         .limit = end,
         .bounded_delimiter = delimiter,
     };
@@ -2521,11 +2511,11 @@ static uint32_t bounded_heredoc_expansion_end(SubstitutionProbeInput *input, uin
 }
 
 static uint32_t raw_heredoc_expansion_end(SubstitutionProbeInput *input, uint32_t start, uint32_t end) {
-    if (input->buffered.contents[start + 1] == '{') return bounded_heredoc_expansion_end(input, start, end, '}');
+    if (input->buffered.contents[start + 1] == '{') return probe_heredoc_delimited_end(input, start + 2, end, '}');
     uint32_t raw_end = raw_command_end(input, start, end, true);
     if (raw_end) return raw_end;
     // A tight comment can hide the closer from Bash's raw matcher even though the shell found it.
-    return bounded_heredoc_expansion_end(input, start, end, ')') ? end : 0;
+    return probe_heredoc_delimited_end(input, start + 2, end, ')') ? end : 0;
 }
 
 // Bash's assignment check sees the printed heredoc text, including unmatched quotes as literal data.
@@ -2542,7 +2532,7 @@ static void count_heredoc_subscript_brackets(SubstitutionProbeInput *input, Subs
             continue;
         }
         if (match_delimiters && (c == '\'' || c == '"' || c == '`')) {
-            uint32_t end = raw_heredoc_quote_end(source, i, span.end);
+            uint32_t end = probe_heredoc_delimited_end(input, i + 1, span.end, (uint8_t)c);
             if (end) {
                 i = end;
                 continue;
