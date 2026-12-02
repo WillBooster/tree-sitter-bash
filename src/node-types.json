@@ -136,6 +136,16 @@
     ]
   },
   {
+    "type": "+=",
+    "named": false,
+    "fields": {}
+  },
+  {
+    "type": "=",
+    "named": false,
+    "fields": {}
+  },
+  {
     "type": "ansi_c_string",
     "named": true,
     "fields": {},
@@ -1166,6 +1176,11 @@
     }
   },
   {
+    "type": "do",
+    "named": false,
+    "fields": {}
+  },
+  {
     "type": "do_group",
     "named": true,
     "fields": {},
@@ -1534,6 +1549,11 @@
     }
   },
   {
+    "type": "for",
+    "named": false,
+    "fields": {}
+  },
+  {
     "type": "for_statement",
     "named": true,
     "fields": {
@@ -1900,6 +1920,11 @@
         }
       ]
     }
+  },
+  {
+    "type": "in",
+    "named": false,
+    "fields": {}
   },
   {
     "type": "list",
@@ -2629,6 +2654,11 @@
     }
   },
   {
+    "type": "select",
+    "named": false,
+    "fields": {}
+  },
+  {
     "type": "simple_expansion",
     "named": true,
     "fields": {},
@@ -3192,6 +3222,11 @@
     }
   },
   {
+    "type": "variable_name",
+    "named": true,
+    "fields": {}
+  },
+  {
     "type": "while_statement",
     "named": true,
     "fields": {
@@ -3360,10 +3395,6 @@
     "named": false
   },
   {
-    "type": "+=",
-    "named": false
-  },
-  {
     "type": ",",
     "named": false
   },
@@ -3445,10 +3476,6 @@
   },
   {
     "type": "<>",
-    "named": false
-  },
-  {
-    "type": "=",
     "named": false
   },
   {
@@ -3540,10 +3567,6 @@
     "named": false
   },
   {
-    "type": "do",
-    "named": false
-  },
-  {
     "type": "done",
     "named": false
   },
@@ -3568,10 +3591,6 @@
     "named": true
   },
   {
-    "type": "for",
-    "named": false
-  },
-  {
     "type": "function",
     "named": false
   },
@@ -3592,20 +3611,12 @@
     "named": false
   },
   {
-    "type": "in",
-    "named": false
-  },
-  {
     "type": "operator",
     "named": true
   },
   {
     "type": "regex",
     "named": true
-  },
-  {
-    "type": "select",
-    "named": false
   },
   {
     "type": "special_variable_name",
@@ -3630,10 +3641,6 @@
   {
     "type": "until",
     "named": false
-  },
-  {
-    "type": "variable_name",
-    "named": true
   },
   {
     "type": "while",

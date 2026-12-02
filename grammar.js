@@ -163,6 +163,17 @@ module.exports = grammar({
     sym('_loop_header_start'),
     sym('_assignment_operator'),
     sym('_append_assignment_operator'),
+    sym('_deferred_loop_for'),
+    sym('_deferred_loop_select'),
+    sym('_deferred_loop_in'),
+    sym('_deferred_loop_do'),
+    sym('_deferred_loop_variable'),
+    sym('_deferred_assignment_operator'),
+    sym('_deferred_append_assignment_operator'),
+    sym('_deferred_loop_tail'),
+    sym('_deferred_operator_tail'),
+    sym('_deferred_assignment_name'),
+    sym('_deferred_name_tail'),
   ],
 
   // Bash removes the backslash before `$` (and before `"` where the backquotes are inside double quotes)
@@ -307,12 +318,22 @@ module.exports = grammar({
 
     variable_assignment: ($) =>
       seq(
-        field('name', choice(sym('variable_name'), $.subscript)),
-        field(
-          'operator',
-          choice(alias(sym('_assignment_operator'), '='), alias(sym('_append_assignment_operator'), '+='))
-        ),
+        field('name', choice($._assignment_name, $.subscript)),
+        field('operator', choice(alias($._assignment_equals, '='), alias($._assignment_append, '+='))),
         field('value', choice($._argument, $._hash_value, $.array, sym('_empty_value')))
+      ),
+
+    _assignment_name: ($) => choice(sym('variable_name'), alias($._joined_assignment_name, sym('variable_name'))),
+
+    _joined_assignment_name: () => seq(sym('_deferred_assignment_name'), sym('_deferred_name_tail')),
+
+    _assignment_equals: () =>
+      choice(sym('_assignment_operator'), seq(sym('_deferred_assignment_operator'), sym('_deferred_operator_tail'))),
+
+    _assignment_append: () =>
+      choice(
+        sym('_append_assignment_operator'),
+        seq(sym('_deferred_append_assignment_operator'), sym('_deferred_operator_tail'))
       ),
 
     // A value is not at the start of a word, so a leading `#` is literal (`color=#fff`).
@@ -333,7 +354,7 @@ module.exports = grammar({
 
     subscript: ($) =>
       seq(
-        field('name', sym('variable_name')),
+        field('name', $._assignment_name),
         token.nonkeyword(token.immediate('[')),
         field('index', $._subscript_index),
         token.nonkeyword(']')
@@ -534,22 +555,33 @@ module.exports = grammar({
 
     do_group: ($) => doGroup(optional($._terminated_statements), 'do'),
 
-    _for_do_group: ($) => doGroup(optional($._terminated_statements), alias(sym('_loop_do'), 'do')),
+    _for_do_group: ($) => doGroup(optional($._terminated_statements), alias($._loop_do_word, 'do')),
+
+    _loop_do_word: () => choice(sym('_loop_do'), seq(sym('_deferred_loop_do'), sym('_deferred_loop_tail'))),
+
+    _loop_for_word: () => choice(sym('_loop_for'), seq(sym('_deferred_loop_for'), sym('_deferred_loop_tail'))),
+
+    _loop_select_word: () => choice(sym('_loop_select'), seq(sym('_deferred_loop_select'), sym('_deferred_loop_tail'))),
+
+    _loop_in_word: () => choice(sym('_loop_in'), seq(sym('_deferred_loop_in'), sym('_deferred_loop_tail'))),
+
+    _loop_variable_word: () =>
+      choice(sym('_loop_variable'), seq(sym('_deferred_loop_variable'), sym('_deferred_loop_tail'))),
 
     _for_brace_group: ($) => compoundStatement(optional($._terminated_statements), alias(sym('_loop_brace'), '{')),
 
     for_statement: ($) =>
       seq(
-        field('keyword', choice(alias(sym('_loop_for'), 'for'), alias(sym('_loop_select'), 'select'))),
+        field('keyword', choice(alias($._loop_for_word, 'for'), alias($._loop_select_word, 'select'))),
         sym('_loop_header_start'),
-        field('variable', alias(sym('_loop_variable'), sym('variable_name'))),
+        field('variable', alias($._loop_variable_word, sym('variable_name'))),
         choice(
           seq(
             optional(
               seq(
                 optional(sym('_newline')),
                 optional(sym('_backtick_comment_boundary')),
-                alias(sym('_loop_in'), 'in'),
+                alias($._loop_in_word, 'in'),
                 repeat(seq(optional(sym('_backtick_comment_boundary')), field('value', $._argument))),
                 optional(sym('_backtick_comment_boundary'))
               )
@@ -563,7 +595,7 @@ module.exports = grammar({
 
     c_style_for_statement: ($) =>
       seq(
-        alias(sym('_loop_for'), 'for'),
+        alias($._loop_for_word, 'for'),
         sym('_loop_header_start'),
         token.nonkeyword('(('),
         sym('_substitution_start'),
