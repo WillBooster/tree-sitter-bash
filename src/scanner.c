@@ -2451,10 +2451,8 @@ static bool skip_parenthesized(TSLexer *lexer, uint32_t *subscript_depth) {
             advance(lexer);
             return true;
         }
-        if (subscript_depth && c == '[') {
-            (*subscript_depth)++;
-        } else if (subscript_depth && c == ']' && --(*subscript_depth) == 0) {
-            return false;
+        if (subscript_depth && *subscript_depth > 0) {
+            *subscript_depth += (c == '[') - (c == ']');
         }
         word_start = is_separator(c) || is_metacharacter(c);
         advance(lexer);
@@ -2535,7 +2533,7 @@ typedef struct {
     uint32_t word_brackets;
     uint32_t index_brackets;
     bool structured;
-    bool process_substitution;
+    bool word_closed_early;
 } SubscriptProbe;
 
 static SubscriptProbe scan_subscript(Scanner *scanner, TSLexer *lexer);
@@ -2543,10 +2541,10 @@ static bool scan_subscript_substitution(TSLexer *lexer, int32_t opening, Subscri
 
 static bool scan_bracketed_name_or_word(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
     SubscriptProbe probe = scan_subscript(scanner, lexer);
-    if (probe.index_brackets != 0 && !probe.process_substitution) return true;
+    if (probe.index_brackets != 0) return true;
 
     LoopSplice splice = LOOP_SPLICE_UNUSABLE;
-    if (probe.index_brackets == 0) {
+    if (!probe.word_closed_early) {
         while (probe.word_brackets > 0 && lexer->lookahead == ']') {
             probe.word_brackets--;
             advance(lexer);
@@ -2567,18 +2565,22 @@ static bool scan_bracketed_name_or_word(Scanner *scanner, TSLexer *lexer, const 
 }
 
 // code-gauge-allow functionCognitiveComplexity -- The same scan tracks Bash word brackets and the parser index boundary.
+// code-gauge-allow functionNcss -- Track the Bash word and the enclosing index in the same forward scan.
 static SubscriptProbe scan_subscript(Scanner *scanner, TSLexer *lexer) {
     SubscriptProbe probe = {0};
     while (!at_eof(lexer)) {
         int32_t c = lexer->lookahead;
         probe.structured |= is_word_break(c) && (c != '\\' || scanner->backtick_depth > 0);
         if (c == '[') {
-            probe.word_brackets++;
+            if (!probe.word_closed_early) probe.word_brackets++;
             probe.index_brackets++;
         } else if (c == ']') {
-            probe.word_brackets--;
             probe.index_brackets--;
-            if (probe.word_brackets == 0 || probe.index_brackets == 0) {
+            if (!probe.word_closed_early) {
+                probe.word_brackets--;
+                probe.word_closed_early = probe.word_brackets == 0 && probe.index_brackets > 0;
+            }
+            if (probe.index_brackets == 0) {
                 advance(lexer);
                 break;
             }
@@ -2603,8 +2605,9 @@ static bool scan_subscript_substitution(TSLexer *lexer, int32_t opening, Subscri
         skip_parenthesized(lexer, NULL);
         return true;
     }
-    probe->process_substitution = true;
-    return skip_parenthesized(lexer, &probe->word_brackets);
+    bool complete = skip_parenthesized(lexer, &probe->word_brackets);
+    probe->word_closed_early |= probe->word_brackets == 0;
+    return complete;
 }
 
 static bool scan_timing_word(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
