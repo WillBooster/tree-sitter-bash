@@ -2458,18 +2458,28 @@ static bool skip_probe_span(const SubstitutionProbeSpan *spans, uint32_t size, u
     return true;
 }
 
+static bool skip_raw_command_noncode(SubstitutionProbeInput *input, uint32_t *position, uint32_t start,
+                                      uint32_t end, bool in_heredoc) {
+    if (skip_probe_span(input->command_comments.contents, input->command_comments.size,
+                        &input->command_comment_index, position)) return true;
+    const int32_t *source = input->buffered.contents;
+    if (in_heredoc && source[*position] == '#' && (*position == start || is_separator(source[*position - 1]))) {
+        while (*position < end && source[*position] != '\n') (*position)++;
+        return true;
+    }
+    return source[*position] == '(' && skip_probe_span(input->normalized_spans.contents, input->normalized_spans.size,
+                                                       &input->normalized_span_index, position);
+}
+
 // Bash's assignment check balances raw parentheses inside `$()` before resuming the bracket count.
 // code-gauge-allow functionCognitiveComplexity -- Parenthesis, quote and comment boundaries share one source cursor.
-static uint32_t raw_command_end(SubstitutionProbeInput *input, uint32_t start, uint32_t end) {
+static uint32_t raw_command_end(SubstitutionProbeInput *input, uint32_t start, uint32_t end, bool in_heredoc) {
     uint32_t depth = 1;
     int32_t quote = 0;
     uint32_t i = start + 2;
     while (i < end) {
-        if (!quote && skip_probe_span(input->command_comments.contents, input->command_comments.size, &input->command_comment_index, &i)) continue;
-        int32_t c = input->buffered.contents[i];
-        if (!quote && c == '(' && skip_probe_span(input->normalized_spans.contents, input->normalized_spans.size,
-                                                  &input->normalized_span_index, &i)) continue;
-        i++;
+        if (!quote && skip_raw_command_noncode(input, &i, start + 2, end, in_heredoc)) continue;
+        int32_t c = input->buffered.contents[i++];
         if (c == '\\' && quote != '\'') {
             i++;
         } else if (quote) {
@@ -2482,7 +2492,7 @@ static uint32_t raw_command_end(SubstitutionProbeInput *input, uint32_t start, u
             return i;
         }
     }
-    return end;
+    return 0;
 }
 
 static uint32_t raw_heredoc_quote_end(const int32_t *source, uint32_t start, uint32_t end) {
@@ -2506,7 +2516,7 @@ static uint32_t raw_heredoc_parameter_end(SubstitutionProbeInput *input, uint32_
     SubstitutionProbeResult result = probe_substitution(&nested, true, false, false);
     nested.buffered = (CodePoints)array_new();
     delete_substitution_probe(&nested);
-    return result.complete ? nested.position : end;
+    return result.complete ? nested.position : 0;
 }
 
 // Bash's assignment check sees the printed heredoc text, including unmatched quotes as literal data.
@@ -2514,7 +2524,7 @@ static uint32_t raw_heredoc_parameter_end(SubstitutionProbeInput *input, uint32_
 static void count_heredoc_subscript_brackets(SubstitutionProbeInput *input, SubstitutionProbeSpan span,
                                             uint32_t *depth) {
     const int32_t *source = input->buffered.contents;
-    bool unmatched_quote = false;
+    bool match_delimiters = true;
     uint32_t i = span.start;
     while (*depth > 0 && i < span.end) {
         int32_t c = source[i];
@@ -2522,23 +2532,24 @@ static void count_heredoc_subscript_brackets(SubstitutionProbeInput *input, Subs
             i += 2;
             continue;
         }
-        if (!unmatched_quote && (c == '\'' || c == '"' || c == '`')) {
+        if (match_delimiters && (c == '\'' || c == '"' || c == '`')) {
             uint32_t end = raw_heredoc_quote_end(source, i, span.end);
             if (end) {
                 i = end;
                 continue;
             }
-            unmatched_quote = true;
+            match_delimiters = false;
         }
-        if (!unmatched_quote && c == '$' && i + 1 < span.end) {
+        if (match_delimiters && c == '$' && i + 1 < span.end) {
             int32_t next = source[i + 1];
-            if (next == '(') {
-                i = raw_command_end(input, i, span.end);
-                continue;
-            }
-            if (next == '{') {
-                i = raw_heredoc_parameter_end(input, i, span.end);
-                continue;
+            if (next == '(' || next == '{') {
+                uint32_t end = next == '(' ? raw_command_end(input, i, span.end, true)
+                                           : raw_heredoc_parameter_end(input, i, span.end);
+                if (end) {
+                    i = end;
+                    continue;
+                }
+                match_delimiters = false;
             }
         }
         *depth += (c == '[') - (c == ']');
@@ -2579,7 +2590,8 @@ static void count_process_subscript_brackets(SubstitutionProbeInput *input, uint
         uint32_t start = i;
         if (skip_probe_span(input->quote_substitutions.contents, input->quote_substitutions.size, &input->quote_substitution_index, &i)) {
             if (!quote && input->buffered.contents[start + 1] == '(') {
-                i = raw_command_end(input, start, i);
+                uint32_t end = raw_command_end(input, start, i, false);
+                if (end) i = end;
             }
             continue;
         }
