@@ -2517,7 +2517,7 @@ static bool scan_name_or_extglob_prefix(Scanner *scanner, TSLexer *lexer, const 
                 // Brackets inside quotes do not count (`A["]"]=x`).
                 skip_quoted(lexer);
                 continue;
-            } else if (c == '$' || c == '<' || c == '>') {
+            } else if (c == '$') {
                 advance(lexer);
                 if (lexer->lookahead == '(') {
                     skip_parenthesized(lexer);
