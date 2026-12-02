@@ -2463,7 +2463,10 @@ static uint32_t raw_command_end(SubstitutionProbeInput *input, uint32_t start, u
     uint32_t i = start + 2;
     while (i < end) {
         if (!quote && skip_probe_span(input->command_comments.contents, input->command_comments.size, &input->command_comment_index, &i)) continue;
-        int32_t c = input->buffered.contents[i++];
+        int32_t c = input->buffered.contents[i];
+        if (!quote && c == '(' && skip_probe_span(input->normalized_spans.contents, input->normalized_spans.size,
+                                                  &input->normalized_span_index, &i)) continue;
+        i++;
         if (c == '\\' && quote != '\'') {
             i++;
         } else if (quote) {
@@ -2479,12 +2482,89 @@ static uint32_t raw_command_end(SubstitutionProbeInput *input, uint32_t start, u
     return end;
 }
 
+static uint32_t raw_heredoc_quote_end(const int32_t *source, uint32_t start, uint32_t end) {
+    int32_t quote = source[start];
+    for (uint32_t i = start + 1; i < end; i++) {
+        int32_t c = source[i];
+        if (c == '\\' && quote != '\'') i++;
+        else if (c == quote) return i + 1;
+    }
+    return 0;
+}
+
+static uint32_t raw_heredoc_parameter_end(const int32_t *source, uint32_t start, uint32_t end) {
+    uint32_t depth = 1;
+    for (uint32_t i = start + 2; i < end; i++) {
+        int32_t c = source[i];
+        if (c == '\\') {
+            i++;
+        } else if (c == '$' && i + 1 < end && source[i + 1] == '{') {
+            depth++;
+            i++;
+        } else if (c == '}' && --depth == 0) {
+            return i + 1;
+        }
+    }
+    return end;
+}
+
+// Bash's assignment check sees the printed heredoc text, including unmatched quotes as literal data.
+// code-gauge-allow functionCognitiveComplexity -- Track escaped characters, nested expansions and brackets in the same bounded body.
+static void count_heredoc_subscript_brackets(SubstitutionProbeInput *input, SubstitutionProbeSpan span,
+                                            uint32_t *depth) {
+    const int32_t *source = input->buffered.contents;
+    bool unmatched_quote = false;
+    uint32_t i = span.start;
+    while (*depth > 0 && i < span.end) {
+        int32_t c = source[i];
+        if (c == '\\') {
+            i += 2;
+            continue;
+        }
+        if (!unmatched_quote && (c == '\'' || c == '"' || c == '`')) {
+            uint32_t end = raw_heredoc_quote_end(source, i, span.end);
+            if (end) {
+                i = end;
+                continue;
+            }
+            unmatched_quote = true;
+        }
+        if (!unmatched_quote && c == '$' && i + 1 < span.end) {
+            int32_t next = source[i + 1];
+            if (next == '(') {
+                i = raw_command_end(input, i, span.end);
+                continue;
+            }
+            if (next == '{') {
+                i = raw_heredoc_parameter_end(source, i, span.end);
+                continue;
+            }
+        }
+        *depth += (c == '[') - (c == ']');
+        i++;
+    }
+}
+
+static bool count_process_heredoc_brackets(SubstitutionProbeInput *input, uint32_t *position, uint32_t *depth) {
+    uint32_t index = input->heredoc_body_index;
+    while (index < input->heredoc_bodies.size && input->heredoc_bodies.contents[index].start < *position) index++;
+    input->heredoc_body_index = index;
+    if (index == input->heredoc_bodies.size) return false;
+    SubstitutionProbeSpan span = input->heredoc_bodies.contents[index];
+    if (span.start != *position || span.end <= span.start) return false;
+    count_heredoc_subscript_brackets(input, span, depth);
+    *position = span.end;
+    input->heredoc_body_index++;
+    return true;
+}
+
 // Bash counts unquoted brackets in a process substitution's words, outside nested substitutions.
 // code-gauge-allow functionCognitiveComplexity -- Keep expansion spans, raw quotes and brackets in one forward pass.
 static void count_process_subscript_brackets(SubstitutionProbeInput *input, uint32_t *depth) {
     int32_t quote = 0;
     uint32_t i = 0;
     while (*depth > 0 && i < input->position) {
+        if (!quote && count_process_heredoc_brackets(input, &i, depth)) continue;
         uint32_t start = i;
         if (skip_probe_span(input->quote_substitutions.contents, input->quote_substitutions.size, &input->quote_substitution_index, &i)) {
             if (!quote && input->buffered.contents[start + 1] == '(') {
