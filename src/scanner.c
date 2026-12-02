@@ -2503,7 +2503,8 @@ static uint32_t raw_command_end(SubstitutionProbeInput *input, uint32_t content_
     int32_t quote = 0;
     uint32_t i = content_start;
     while (i < end) {
-        if ((in_heredoc || !quote) &&
+        bool nested_backquote = in_heredoc && quote != '`' && input->buffered.contents[i] == '`';
+        if ((!quote || nested_backquote) &&
             skip_probe_span(input->shell_quotes.contents, input->shell_quotes.size, &input->shell_quote_index, &i)) continue;
         if (!quote && skip_raw_command_noncode(input, &i, content_start, end, in_heredoc)) continue;
         int32_t c = input->buffered.contents[i++];

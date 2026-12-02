@@ -3449,6 +3449,12 @@ A[<(: <<'K'
 K
 : $'can\'t'
 )]=plain
+A[<(: $(: <<'K'
+' [
+K
+)
+: $'can\'t'
+)]=plain
 A[<(: $(case x in (x) : ];; esac))]=plain
 
 --------------------------------------------------------------------------------
@@ -3848,6 +3854,28 @@ A[<(: $(case x in (x) : ];; esac))]=plain
           (heredoc_body
             (heredoc_content)
             (heredoc_end))
+          (command
+            (command_name
+              (word))
+            (ansi_c_string))))
+      (word)))
+  (command
+    (variable_assignment
+      (subscript
+        (variable_name)
+        (process_substitution
+          (command
+            (command_name
+              (word))
+            (command_substitution
+              (command
+                (command_name
+                  (word))
+                (heredoc_redirect
+                  (heredoc_start)))
+              (heredoc_body
+                (heredoc_content)
+                (heredoc_end))))
           (command
             (command_name
               (word))
