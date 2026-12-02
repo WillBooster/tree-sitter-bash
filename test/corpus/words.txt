@@ -3430,6 +3430,12 @@ A[<(: <<K
 (printf "]")"
 K
 )]=plain
+A[<(: <<'K'
+" [
+K
+# "
+: "x"
+)]=plain
 A[<(: $(case x in (x) : ];; esac))]=plain
 
 --------------------------------------------------------------------------------
@@ -3746,6 +3752,27 @@ A[<(: $(case x in (x) : ];; esac))]=plain
             (heredoc_content)
             (heredoc_end))))
       (word)))
+  (command
+    (command_name
+      (concatenation
+        (bracketed_word
+          (word)
+          (process_substitution
+            (command
+              (command_name
+                (word))
+              (heredoc_redirect
+                (heredoc_start)))
+            (heredoc_body
+              (heredoc_content)
+              (heredoc_end))
+            (comment)
+            (command
+              (command_name
+                (word))
+              (string
+                (string_content)))))
+        (word))))
   (command
     (command_name
       (concatenation

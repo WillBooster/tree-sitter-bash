@@ -2611,6 +2611,7 @@ static void count_printed_subscript_brackets(SubstitutionProbeInput *input, uint
             *depth += (c == '[') - (c == ']');
         }
     }
+    if (quote) *depth = 0;
 }
 
 static bool has_heredoc_splices(const SubstitutionProbeInput *input) {
@@ -2636,16 +2637,26 @@ static void remap_probe_spans(SubstitutionProbeSpans *out, const SubstitutionPro
     }
 }
 
-// Removing heredoc line continuations once keeps all later quote and expansion probes on the same text.
+// Bash prints the substitution without shell comments and joins expanding heredoc lines.
 // code-gauge-allow functionNcss -- Record physical offsets and the normalized characters in the same forward pass.
-static void count_subscript_with_heredoc_splices(SubstitutionProbeInput *input, uint32_t *depth) {
+// code-gauge-allow functionCognitiveComplexity -- Comment and continuation removal must share the source position map.
+static void count_normalized_subscript_brackets(SubstitutionProbeInput *input, uint32_t *depth) {
     SubstitutionProbeInput printed = {.lexer = input->lexer, .buffered = array_new()};
     Array(uint32_t) positions = array_new();
     array_reserve(&positions, input->position + 1);
     array_reserve(&printed.buffered, input->position);
     uint32_t body = 0;
+    uint32_t comment = 0;
     uint32_t i = 0;
     while (i < input->position) {
+        if (comment < input->command_comments.size && i == input->command_comments.contents[comment].start) {
+            uint32_t end = input->command_comments.contents[comment++].end;
+            while (i < end) {
+                array_push(&positions, printed.buffered.size);
+                i++;
+            }
+            continue;
+        }
         while (body < input->heredoc_bodies.size && i >= input->heredoc_bodies.contents[body].printed_end) body++;
         const SubstitutionProbeSpan *span = body < input->heredoc_bodies.size ? &input->heredoc_bodies.contents[body] : NULL;
         array_push(&positions, printed.buffered.size);
@@ -2665,7 +2676,6 @@ static void count_subscript_with_heredoc_splices(SubstitutionProbeInput *input, 
     }
     printed.position = printed.buffered.size;
     array_push(&positions, printed.position);
-    remap_probe_spans(&printed.command_comments, &input->command_comments, positions.contents);
     remap_probe_spans(&printed.normalized_spans, &input->normalized_spans, positions.contents);
     remap_probe_spans(&printed.heredoc_bodies, &input->heredoc_bodies, positions.contents);
     remap_probe_spans(&printed.quote_substitutions, &input->quote_substitutions, positions.contents);
@@ -2680,8 +2690,11 @@ static bool skip_subscript_substitution(TSLexer *lexer, uint32_t *word_brackets)
     SubstitutionProbeResult result = probe_substitution(&input, true, false, false);
     bool complete = result.complete && input.position == input.buffered.size;
     if (complete && word_brackets) {
-        if (has_heredoc_splices(&input)) count_subscript_with_heredoc_splices(&input, word_brackets);
-        else count_printed_subscript_brackets(&input, word_brackets);
+        if (input.heredoc_bodies.size && (input.command_comments.size || has_heredoc_splices(&input))) {
+            count_normalized_subscript_brackets(&input, word_brackets);
+        } else {
+            count_printed_subscript_brackets(&input, word_brackets);
+        }
     }
     delete_substitution_probe(&input);
     return complete;
