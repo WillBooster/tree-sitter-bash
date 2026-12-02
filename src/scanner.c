@@ -638,7 +638,7 @@ typedef struct {
     CodePoints buffered;
     uint32_t position;
     uint32_t limit;
-    bool command_content;
+    uint8_t bounded_delimiter;
     Array(uint32_t) arithmetic_commands;
     uint32_t arithmetic_command_index;
     Array(SubstitutionProbeSpan) command_comments;
@@ -719,10 +719,11 @@ static bool probe_heredoc_end(SubstitutionProbeInput *input, SubstitutionProbeHe
 static void push_ansi_c_escape(TSLexer *lexer, CodePoints *out, bool literal_invalid_unicode);
 static void probe_ansi_c_escape(SubstitutionProbeInput *input, CodePoints *out);
 
-static SubstitutionProbeResult probe_substitution_parenthesis(SubstitutionProbeInput *input, bool comments, bool recover_assignment, bool recover_case) {
+static SubstitutionProbeResult probe_substitution(SubstitutionProbeInput *input, bool comments, bool recover_assignment, bool recover_case) {
     SubstitutionProbeResult result = {.arithmetic = true, .safe_distance = ARITHMETIC_DISTANCE_MASK};
     Array(SubstitutionProbeFrame) delimiters = array_new();
-    uint16_t root_delimiter = ')' | (input->command_content ? COMMAND_CONTEXT : 0);
+    uint16_t root_delimiter = input->bounded_delimiter ? input->bounded_delimiter : ')';
+    if (input->bounded_delimiter == ')') root_delimiter |= COMMAND_CONTEXT;
     array_push(&delimiters, ((SubstitutionProbeFrame){.delimiter = root_delimiter}));
     uint32_t depth = 0;
     uint32_t command_depth = 0;
@@ -926,7 +927,7 @@ static SubstitutionProbeResult probe_substitution_parenthesis(SubstitutionProbeI
             }
             word_start = delimiter == ')' && !frame.substitution &&
                          !(frame.delimiter & (AMBIGUOUS_PAREN | WORD_PAREN | WORD_END_PAREN));
-            if (input->command_content && delimiters.size == 0) {
+            if (input->bounded_delimiter && delimiters.size == 0) {
                 result.complete = true;
                 break;
             }
@@ -1123,7 +1124,7 @@ static SubstitutionProbeResult probe_substitution_parenthesis(SubstitutionProbeI
                     depth++;
                 }
                 uint32_t quote_substitution = 0;
-                if (input->command_content && next == '}') {
+                if (input->bounded_delimiter && next == '}') {
                     array_push(&input->quote_substitutions, ((SubstitutionProbeSpan){.start = input->position - 2}));
                     quote_substitution = input->quote_substitutions.size;
                 }
@@ -1678,7 +1679,7 @@ static bool scan_substitution_start_after_dollar(Scanner *scanner, TSLexer *lexe
     if (arithmetic && !inherited) {
         SubstitutionProbeInput input = {.lexer = lexer, .buffered = array_new(), .arithmetic_commands = array_new(), .command_comments = array_new(), .normalized_spans = array_new(), .heredoc_bodies = array_new(), .quote_substitutions = array_new()};
         probe_advance(&input);
-        SubstitutionProbeResult result = probe_substitution_parenthesis(&input, true, false, false);
+        SubstitutionProbeResult result = probe_substitution(&input, true, false, false);
         bool recover_case = result.case_pattern && !result.complete;
         if (result.case_pattern && result.complete && !result.arithmetic) {
             uint32_t position = input.position;
@@ -1703,7 +1704,7 @@ static bool scan_substitution_start_after_dollar(Scanner *scanner, TSLexer *lexe
             array_clear(&input.normalized_spans);
             array_clear(&input.heredoc_bodies);
             array_clear(&input.quote_substitutions);
-            result = probe_substitution_parenthesis(&input, true, result.unmatched_assignment, recover_case);
+            result = probe_substitution(&input, true, result.unmatched_assignment, recover_case);
         }
         arithmetic = result.arithmetic;
         safe_distance = result.safe_distance;
@@ -1711,7 +1712,7 @@ static bool scan_substitution_start_after_dollar(Scanner *scanner, TSLexer *lexe
             uint32_t end = input.position;
             input.limit = result.arithmetic ? end : 0;
             input.position = 1;
-            SubstitutionProbeResult raw = probe_substitution_parenthesis(&input, false, false, false);
+            SubstitutionProbeResult raw = probe_substitution(&input, false, false, false);
             if (!result.arithmetic && !raw.complete) {
                 arithmetic = true;
                 safe_distance = 0;
@@ -2492,20 +2493,18 @@ static uint32_t raw_heredoc_quote_end(const int32_t *source, uint32_t start, uin
     return 0;
 }
 
-static uint32_t raw_heredoc_parameter_end(const int32_t *source, uint32_t start, uint32_t end) {
-    uint32_t depth = 1;
-    for (uint32_t i = start + 2; i < end; i++) {
-        int32_t c = source[i];
-        if (c == '\\') {
-            i++;
-        } else if (c == '$' && i + 1 < end && source[i + 1] == '{') {
-            depth++;
-            i++;
-        } else if (c == '}' && --depth == 0) {
-            return i + 1;
-        }
-    }
-    return end;
+static uint32_t raw_heredoc_parameter_end(SubstitutionProbeInput *input, uint32_t start, uint32_t end) {
+    SubstitutionProbeInput nested = {
+        .lexer = input->lexer,
+        .buffered = input->buffered,
+        .position = start + 2,
+        .limit = end,
+        .bounded_delimiter = '}',
+    };
+    SubstitutionProbeResult result = probe_substitution(&nested, true, false, false);
+    nested.buffered = (CodePoints)array_new();
+    delete_substitution_probe(&nested);
+    return result.complete ? nested.position : end;
 }
 
 // Bash's assignment check sees the printed heredoc text, including unmatched quotes as literal data.
@@ -2536,7 +2535,7 @@ static void count_heredoc_subscript_brackets(SubstitutionProbeInput *input, Subs
                 continue;
             }
             if (next == '{') {
-                i = raw_heredoc_parameter_end(source, i, span.end);
+                i = raw_heredoc_parameter_end(input, i, span.end);
                 continue;
             }
         }
@@ -2589,8 +2588,8 @@ static void count_process_subscript_brackets(SubstitutionProbeInput *input, uint
 
 static bool skip_subscript_substitution(TSLexer *lexer, uint32_t *word_brackets) {
     advance(lexer);
-    SubstitutionProbeInput input = {.lexer = lexer, .command_content = true};
-    SubstitutionProbeResult result = probe_substitution_parenthesis(&input, true, false, false);
+    SubstitutionProbeInput input = {.lexer = lexer, .bounded_delimiter = ')'};
+    SubstitutionProbeResult result = probe_substitution(&input, true, false, false);
     if (result.complete && word_brackets) count_process_subscript_brackets(&input, word_brackets);
     bool complete = result.complete && input.position == input.buffered.size;
     delete_substitution_probe(&input);
