@@ -2499,10 +2499,10 @@ static bool scan_name_or_extglob_prefix(Scanner *scanner, TSLexer *lexer, const 
         return continue_extglob_prefix(scanner, lexer, true);
     }
     if (lexer->lookahead == '[') {
-        // Like bash, the subscript extends to the matching `]` across lines; without one the name
-        // still starts an assignment, so the parse reports the missing `]`.
+        // The candidate index extends across lines up to its matching `]`.
         uint32_t depth = 0;
         bool structured = false;
+        bool process_substitution = false;
         while (!at_eof(lexer)) {
             int32_t c = lexer->lookahead;
             structured |= is_word_break(c) && (c != '\\' || scanner->backtick_depth > 0);
@@ -2517,6 +2517,10 @@ static bool scan_name_or_extglob_prefix(Scanner *scanner, TSLexer *lexer, const 
                 // Brackets inside quotes do not count (`A["]"]=x`).
                 skip_quoted(lexer);
                 continue;
+            } else if (c == '<' || c == '>') {
+                advance(lexer);
+                process_substitution |= lexer->lookahead == '(';
+                continue;
             } else if (c == '$') {
                 advance(lexer);
                 if (lexer->lookahead == '(') {
@@ -2526,8 +2530,8 @@ static bool scan_name_or_extglob_prefix(Scanner *scanner, TSLexer *lexer, const 
             }
             advance(lexer);
         }
-        if (depth != 0) return true;
-        LoopSplice splice = scan_assignment_splices(scanner, lexer);
+        if (depth != 0 && !process_substitution) return true;
+        LoopSplice splice = depth == 0 ? scan_assignment_splices(scanner, lexer) : LOOP_SPLICE_UNUSABLE;
         if (splice == LOOP_SPLICE_DONE && lexer->lookahead == '+') {
             advance(lexer);
             splice = scan_assignment_splices(scanner, lexer);

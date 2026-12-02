@@ -3279,6 +3279,8 @@ Unquoted brackets in process substitutions can prevent an assignment
 
 A[<(printf x])]=plain
 A[<(printf "x]")]=plain
+A[<(printf x[)]+\
+=plain
 
 --------------------------------------------------------------------------------
 
@@ -3304,4 +3306,16 @@ A[<(printf "x]")]=plain
               (word))
             (string
               (string_content)))))
-      (word))))
+      (word)))
+  (command
+    (command_name
+      (concatenation
+        (word)
+        (word)
+        (process_substitution
+          (command
+            (command_name
+              (word))
+            (word)))
+        (word)
+        (word)))))
