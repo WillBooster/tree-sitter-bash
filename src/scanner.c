@@ -2546,16 +2546,26 @@ static void count_heredoc_subscript_brackets(SubstitutionProbeInput *input, Subs
     }
 }
 
+static bool adjacent_substitution_heredocs(const int32_t *source, uint32_t end, uint32_t next) {
+    while (end < next && source[end] != '\n') end++;
+    return end < next && end + 1 == next;
+}
+
 static bool count_process_heredoc_brackets(SubstitutionProbeInput *input, uint32_t *position, uint32_t *depth) {
     uint32_t index = input->heredoc_body_index;
     while (index < input->heredoc_bodies.size && input->heredoc_bodies.contents[index].start < *position) index++;
     input->heredoc_body_index = index;
     if (index == input->heredoc_bodies.size) return false;
     SubstitutionProbeSpan span = input->heredoc_bodies.contents[index];
-    if (span.start != *position || span.end <= span.start) return false;
+    if (span.start != *position || span.end < span.start) return false;
+    for (++index; index < input->heredoc_bodies.size; index++) {
+        SubstitutionProbeSpan next = input->heredoc_bodies.contents[index];
+        if (next.end < next.start || !adjacent_substitution_heredocs(input->buffered.contents, span.end, next.start)) break;
+        span.end = next.end;
+    }
     count_heredoc_subscript_brackets(input, span, depth);
     *position = span.end;
-    input->heredoc_body_index++;
+    input->heredoc_body_index = index;
     return true;
 }
 

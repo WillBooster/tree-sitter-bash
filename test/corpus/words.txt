@@ -3373,6 +3373,12 @@ A[<(: <<K
 ${missing:-"}["}
 K
 )]=plain
+A[<(: <<K <<L
+"
+K
+]"
+L
+)]=plain
 A[<(: <<'K'
 " ]
 K
@@ -3479,6 +3485,25 @@ A[<(: $(case x in (x) : ];; esac))]=plain
               (operator)
               (string
                 (string_content)))
+            (heredoc_content)
+            (heredoc_end))))
+      (word)))
+  (command
+    (variable_assignment
+      (subscript
+        (variable_name)
+        (process_substitution
+          (command
+            (command_name
+              (word))
+            (heredoc_redirect
+              (heredoc_start))
+            (heredoc_redirect
+              (heredoc_start)))
+          (heredoc_body
+            (heredoc_content)
+            (heredoc_end))
+          (heredoc_body
             (heredoc_content)
             (heredoc_end))))
       (word)))
