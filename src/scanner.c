@@ -637,6 +637,8 @@ typedef struct {
     bool raw_heredoc;
 } SubstitutionProbeSpan;
 
+typedef Array(SubstitutionProbeSpan) SubstitutionProbeSpans;
+
 typedef struct {
     TSLexer *lexer;
     CodePoints buffered;
@@ -645,13 +647,13 @@ typedef struct {
     uint8_t bounded_delimiter;
     Array(uint32_t) arithmetic_commands;
     uint32_t arithmetic_command_index;
-    Array(SubstitutionProbeSpan) command_comments;
+    SubstitutionProbeSpans command_comments;
     uint32_t command_comment_index;
-    Array(SubstitutionProbeSpan) normalized_spans;
+    SubstitutionProbeSpans normalized_spans;
     uint32_t normalized_span_index;
-    Array(SubstitutionProbeSpan) heredoc_bodies;
+    SubstitutionProbeSpans heredoc_bodies;
     uint32_t heredoc_body_index;
-    Array(SubstitutionProbeSpan) quote_substitutions;
+    SubstitutionProbeSpans quote_substitutions;
     uint32_t quote_substitution_index;
 } SubstitutionProbeInput;
 
@@ -666,6 +668,7 @@ typedef struct {
 } SubstitutionProbeResult;
 
 static inline int32_t probe_lookahead(SubstitutionProbeInput *input) {
+    if (input->bounded_delimiter && input->limit && input->position >= input->limit) return 0;
     return input->position < input->buffered.size ? *array_get(&input->buffered, input->position) : input->lexer->lookahead;
 }
 
@@ -675,6 +678,7 @@ static inline bool probe_eof(SubstitutionProbeInput *input) {
 }
 
 static inline void probe_advance(SubstitutionProbeInput *input) {
+    if (input->bounded_delimiter && input->limit && input->position >= input->limit) return;
     if (input->position == input->buffered.size) {
         array_push(&input->buffered, input->lexer->lookahead);
         advance(input->lexer);
@@ -2463,18 +2467,12 @@ static bool skip_probe_span(const SubstitutionProbeSpan *spans, uint32_t size, u
     return true;
 }
 
-typedef enum {
-    RAW_COMMAND_SOURCE,
-    RAW_COMMAND_HEREDOC_EXPANDING,
-    RAW_COMMAND_HEREDOC_LITERAL,
-} RawCommandMode;
-
-static bool skip_raw_command_noncode(SubstitutionProbeInput *input, uint32_t *position, uint32_t end,
-                                      RawCommandMode mode, bool word_start) {
+static bool skip_raw_command_noncode(SubstitutionProbeInput *input, uint32_t *position, uint32_t start,
+                                      uint32_t end, bool in_heredoc) {
     if (skip_probe_span(input->command_comments.contents, input->command_comments.size,
                         &input->command_comment_index, position)) return true;
     const int32_t *source = input->buffered.contents;
-    if (mode != RAW_COMMAND_SOURCE && word_start && source[*position] == '#') {
+    if (in_heredoc && source[*position] == '#' && (*position == start || is_separator(source[*position - 1]))) {
         while (*position < end && source[*position] != '\n') (*position)++;
         return true;
     }
@@ -2484,22 +2482,16 @@ static bool skip_raw_command_noncode(SubstitutionProbeInput *input, uint32_t *po
 
 // Bash's assignment check balances raw parentheses inside `$()` before resuming the bracket count.
 // code-gauge-allow functionCognitiveComplexity -- Parenthesis, quote and comment boundaries share one source cursor.
-static uint32_t raw_command_end(SubstitutionProbeInput *input, uint32_t content_start, uint32_t end, RawCommandMode mode) {
+static uint32_t raw_command_end(SubstitutionProbeInput *input, uint32_t content_start, uint32_t end, bool in_heredoc) {
     uint32_t depth = 1;
     int32_t quote = 0;
     uint32_t i = content_start;
-    bool word_start = true;
     while (i < end) {
-        if (!quote && skip_raw_command_noncode(input, &i, end, mode, word_start)) continue;
+        if (!quote && skip_raw_command_noncode(input, &i, content_start, end, in_heredoc)) continue;
         int32_t c = input->buffered.contents[i++];
         if (c == '\\' && quote != '\'') {
-            if (i == end) return 0;
-            int32_t escaped = input->buffered.contents[i++];
-            if (mode != RAW_COMMAND_HEREDOC_EXPANDING || escaped != '\n') word_start = is_separator(escaped);
-            continue;
-        }
-        word_start = is_separator(c);
-        if (quote) {
+            i++;
+        } else if (quote) {
             if (c == quote) quote = 0;
         } else if (c == '\'' || c == '"' || c == '`') {
             quote = c;
@@ -2527,29 +2519,21 @@ static uint32_t probe_heredoc_delimited_end(SubstitutionProbeInput *input, uint3
     return result.complete ? nested.position : 0;
 }
 
-static uint32_t raw_heredoc_expansion_end(SubstitutionProbeInput *input, uint32_t opener, uint32_t end,
-                                           RawCommandMode mode) {
+static uint32_t raw_heredoc_expansion_end(SubstitutionProbeInput *input, uint32_t opener, uint32_t end) {
     if (input->buffered.contents[opener] == '{') return probe_heredoc_delimited_end(input, opener + 1, end, '}');
-    uint32_t raw_end = raw_command_end(input, opener + 1, end, mode);
+    uint32_t raw_end = raw_command_end(input, opener + 1, end, true);
     if (raw_end) return raw_end;
     // A tight comment can hide the closer from Bash's raw matcher even though the shell found it.
     return probe_heredoc_delimited_end(input, opener + 1, end, ')') ? end : 0;
 }
 
-static uint32_t heredoc_expansion_opener(const int32_t *source, uint32_t next, uint32_t end, RawCommandMode mode) {
-    if (mode == RAW_COMMAND_HEREDOC_EXPANDING) {
-        while (next + 1 < end && source[next] == '\\' && source[next + 1] == '\n') next += 2;
-    }
-    return next < end && (source[next] == '(' || source[next] == '{') ? next : 0;
-}
-
-// Bash tests the bracket balance against the printed heredoc text.
-// code-gauge-allow functionCognitiveComplexity -- Keep each body's expansion mode with the shared source cursor.
-static void count_heredoc_subscript_brackets(SubstitutionProbeInput *input, SubstitutionProbeSpan span,
-                                            uint32_t first_body, uint32_t after_bodies, uint32_t *depth) {
+// Bash tests the bracket balance against the printed substitution, including its heredoc text.
+static uint32_t count_heredoc_subscript_brackets(SubstitutionProbeInput *input, SubstitutionProbeSpan span,
+                                                uint32_t *depth) {
     const int32_t *source = input->buffered.contents;
+    uint32_t end = input->position;
     uint32_t i = span.start;
-    while (*depth > 0 && i < span.end) {
+    while (*depth > 0 && i < span.printed_end) {
         int32_t c = source[i];
         if (c == '\\') {
             i += 2;
@@ -2557,17 +2541,9 @@ static void count_heredoc_subscript_brackets(SubstitutionProbeInput *input, Subs
         }
         uint32_t closing;
         if (c == '\'' || c == '"' || c == '`') {
-            closing = probe_heredoc_delimited_end(input, i + 1, span.end, (uint8_t)c);
-        } else if (c == '$') {
-            while (first_body + 1 < after_bodies && input->heredoc_bodies.contents[first_body + 1].start <= i) first_body++;
-            RawCommandMode mode = input->heredoc_bodies.contents[first_body].raw_heredoc
-                                      ? RAW_COMMAND_HEREDOC_LITERAL : RAW_COMMAND_HEREDOC_EXPANDING;
-            uint32_t opener = heredoc_expansion_opener(source, i + 1, span.end, mode);
-            if (!opener) {
-                i++;
-                continue;
-            }
-            closing = raw_heredoc_expansion_end(input, opener, span.end, mode);
+            closing = probe_heredoc_delimited_end(input, i + 1, end, (uint8_t)c);
+        } else if (c == '$' && i + 1 < end && (source[i + 1] == '(' || source[i + 1] == '{')) {
+            closing = raw_heredoc_expansion_end(input, i + 1, end);
         } else {
             *depth += (c == '[') - (c == ']');
             i++;
@@ -2575,10 +2551,11 @@ static void count_heredoc_subscript_brackets(SubstitutionProbeInput *input, Subs
         }
         if (!closing) {
             *depth = 0;
-            return;
+            break;
         }
         i = closing;
     }
+    return i < span.printed_end ? span.printed_end : i;
 }
 
 static bool adjacent_substitution_heredocs(const int32_t *source, uint32_t end, uint32_t next) {
@@ -2588,28 +2565,27 @@ static bool adjacent_substitution_heredocs(const int32_t *source, uint32_t end, 
 
 static bool count_process_heredoc_brackets(SubstitutionProbeInput *input, uint32_t *position, uint32_t *depth) {
     uint32_t index = input->heredoc_body_index;
-    while (index < input->heredoc_bodies.size && input->heredoc_bodies.contents[index].start < *position) index++;
+    while (index < input->heredoc_bodies.size && input->heredoc_bodies.contents[index].start < *position &&
+           input->heredoc_bodies.contents[index].printed_end <= *position) index++;
     input->heredoc_body_index = index;
     if (index == input->heredoc_bodies.size) return false;
     SubstitutionProbeSpan span = input->heredoc_bodies.contents[index];
-    if (span.start != *position || span.end < span.start) return false;
-    uint32_t first_body = index;
+    if (span.start > *position || span.end < span.start) return false;
+    span.start = *position;
     for (++index; index < input->heredoc_bodies.size; index++) {
         SubstitutionProbeSpan next = input->heredoc_bodies.contents[index];
         if (next.end < next.start || !adjacent_substitution_heredocs(input->buffered.contents, span.end, next.start)) break;
         span.end = next.end;
         span.printed_end = next.printed_end;
     }
-    span.end = span.printed_end;
-    count_heredoc_subscript_brackets(input, span, first_body, index, depth);
-    *position = span.end;
+    *position = count_heredoc_subscript_brackets(input, span, depth);
     input->heredoc_body_index = index;
     return true;
 }
 
 // Bash counts unquoted brackets in a process substitution's words, outside nested substitutions.
 // code-gauge-allow functionCognitiveComplexity -- Keep expansion spans, raw quotes and brackets in one forward pass.
-static void count_process_subscript_brackets(SubstitutionProbeInput *input, uint32_t *depth) {
+static void count_printed_subscript_brackets(SubstitutionProbeInput *input, uint32_t *depth) {
     int32_t quote = 0;
     uint32_t i = 0;
     while (*depth > 0 && i < input->position) {
@@ -2617,7 +2593,7 @@ static void count_process_subscript_brackets(SubstitutionProbeInput *input, uint
         uint32_t start = i;
         if (skip_probe_span(input->quote_substitutions.contents, input->quote_substitutions.size, &input->quote_substitution_index, &i)) {
             if (!quote && input->buffered.contents[start + 1] == '(') {
-                uint32_t end = raw_command_end(input, start + 2, i, RAW_COMMAND_SOURCE);
+                uint32_t end = raw_command_end(input, start + 2, i, false);
                 if (end) i = end;
             }
             continue;
@@ -2637,12 +2613,76 @@ static void count_process_subscript_brackets(SubstitutionProbeInput *input, uint
     }
 }
 
+static bool has_heredoc_splices(const SubstitutionProbeInput *input) {
+    for (uint32_t body = 0; body < input->heredoc_bodies.size; body++) {
+        SubstitutionProbeSpan span = input->heredoc_bodies.contents[body];
+        if (span.raw_heredoc) continue;
+        for (uint32_t i = span.start; i + 1 < span.printed_end; i++) {
+            if (input->buffered.contents[i] != '\\') continue;
+            if (input->buffered.contents[++i] == '\n') return true;
+        }
+    }
+    return false;
+}
+
+static void remap_probe_spans(SubstitutionProbeSpans *out, const SubstitutionProbeSpans *spans, const uint32_t *positions) {
+    array_reserve(out, spans->size);
+    for (uint32_t i = 0; i < spans->size; i++) {
+        SubstitutionProbeSpan span = spans->contents[i];
+        span.start = positions[span.start];
+        span.end = positions[span.end];
+        span.printed_end = positions[span.printed_end];
+        array_push(out, span);
+    }
+}
+
+// Removing heredoc line continuations once keeps all later quote and expansion probes on the same text.
+// code-gauge-allow functionNcss -- Record physical offsets and the normalized characters in the same forward pass.
+static void count_subscript_with_heredoc_splices(SubstitutionProbeInput *input, uint32_t *depth) {
+    SubstitutionProbeInput printed = {.lexer = input->lexer, .buffered = array_new()};
+    Array(uint32_t) positions = array_new();
+    array_reserve(&positions, input->position + 1);
+    array_reserve(&printed.buffered, input->position);
+    uint32_t body = 0;
+    uint32_t i = 0;
+    while (i < input->position) {
+        while (body < input->heredoc_bodies.size && i >= input->heredoc_bodies.contents[body].printed_end) body++;
+        const SubstitutionProbeSpan *span = body < input->heredoc_bodies.size ? &input->heredoc_bodies.contents[body] : NULL;
+        array_push(&positions, printed.buffered.size);
+        int32_t c = input->buffered.contents[i++];
+        if (c == '\\' && span && !span->raw_heredoc && i > span->start && i < span->printed_end) {
+            int32_t escaped = input->buffered.contents[i++];
+            if (escaped == '\n') {
+                array_push(&positions, printed.buffered.size);
+                continue;
+            }
+            array_push(&printed.buffered, c);
+            array_push(&positions, printed.buffered.size);
+            array_push(&printed.buffered, escaped);
+        } else {
+            array_push(&printed.buffered, c);
+        }
+    }
+    printed.position = printed.buffered.size;
+    array_push(&positions, printed.position);
+    remap_probe_spans(&printed.command_comments, &input->command_comments, positions.contents);
+    remap_probe_spans(&printed.normalized_spans, &input->normalized_spans, positions.contents);
+    remap_probe_spans(&printed.heredoc_bodies, &input->heredoc_bodies, positions.contents);
+    remap_probe_spans(&printed.quote_substitutions, &input->quote_substitutions, positions.contents);
+    array_delete(&positions);
+    count_printed_subscript_brackets(&printed, depth);
+    delete_substitution_probe(&printed);
+}
+
 static bool skip_subscript_substitution(TSLexer *lexer, uint32_t *word_brackets) {
     advance(lexer);
     SubstitutionProbeInput input = {.lexer = lexer, .bounded_delimiter = ')'};
     SubstitutionProbeResult result = probe_substitution(&input, true, false, false);
-    if (result.complete && word_brackets) count_process_subscript_brackets(&input, word_brackets);
     bool complete = result.complete && input.position == input.buffered.size;
+    if (complete && word_brackets) {
+        if (has_heredoc_splices(&input)) count_subscript_with_heredoc_splices(&input, word_brackets);
+        else count_printed_subscript_brackets(&input, word_brackets);
+    }
     delete_substitution_probe(&input);
     return complete;
 }
