@@ -2421,25 +2421,45 @@ static void skip_quoted(TSLexer *lexer) {
     advance(lexer);
 }
 
-// Skips a parenthesized span such as a command substitution's, quotes included.
-static void skip_parenthesized(TSLexer *lexer) {
+// Process substitutions contribute unquoted brackets to Bash's assignment check.
+// code-gauge-allow functionCognitiveComplexity -- The bracket probe shares one quote and comment scan with the parentheses reader.
+// code-gauge-allow functionNcss -- Keep the offset and word boundary tied to the same lexer cursor.
+static bool skip_parenthesized(TSLexer *lexer, uint32_t *subscript_depth) {
     uint32_t depth = 0;
+    bool word_start = true;
     while (!at_eof(lexer)) {
         int32_t c = lexer->lookahead;
         if (c == '\'' || c == '"' || c == '`') {
             skip_quoted(lexer);
+            word_start = false;
             continue;
         }
         if (c == '\\') {
             advance(lexer);
-        } else if (c == '(') {
+            if (at_eof(lexer)) return false;
+            if (lexer->lookahead != '\n') word_start = false;
+            advance(lexer);
+            continue;
+        }
+        if (subscript_depth && c == '#' && word_start) {
+            while (!at_eof(lexer) && lexer->lookahead != '\n') advance(lexer);
+            continue;
+        }
+        if (c == '(') {
             depth++;
         } else if (c == ')' && --depth == 0) {
             advance(lexer);
-            return;
+            return true;
         }
+        if (subscript_depth && c == '[') {
+            (*subscript_depth)++;
+        } else if (subscript_depth && c == ']' && --(*subscript_depth) == 0) {
+            return false;
+        }
+        word_start = is_separator(c) || is_metacharacter(c);
         advance(lexer);
     }
+    return false;
 }
 
 typedef enum {
@@ -2468,6 +2488,9 @@ static bool finish_escaped_word_prefix(Scanner *scanner, TSLexer *lexer, const b
     return splice == LOOP_SPLICE_QUOTE_ESCAPE;
 }
 
+static bool scan_bracketed_name_or_word(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols);
+static bool scan_name_plus_suffix(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols);
+
 // A name at a position where both an assignment and a word may start: `name=`, `name+=`, and
 // `name[…]=` are assignments, and otherwise the name may begin the literal text before a structured
 // extglob group (`foo@($x)`), in which `+(` is an extglob operator rather than an unfinished `+=`.
@@ -2481,70 +2504,107 @@ static bool scan_name_or_extglob_prefix(Scanner *scanner, TSLexer *lexer, const 
         return true;
     }
     if (lexer->lookahead == '+') {
-        advance(lexer);
-        bool had_splice = lexer->lookahead == '\\';
-        LoopSplice splice = scan_assignment_splices(scanner, lexer);
-        if (splice != LOOP_SPLICE_DONE) {
-            return finish_escaped_word_prefix(scanner, lexer, valid_symbols, splice);
-        }
-        if (lexer->lookahead == '=') return true;
-        if (!valid_symbols[EXTGLOB_PREFIX] || (had_splice && lexer->lookahead == '(')) {
-            return false;
-        }
-        if (lexer->lookahead == '(') {
-            GroupKind kind = scan_extglob_group(lexer);
-            lexer->result_symbol = EXTGLOB_PREFIX;
-            return kind == GROUP_STRUCTURED || (kind == GROUP_LITERAL && continue_extglob_prefix(scanner, lexer, true));
-        }
-        return continue_extglob_prefix(scanner, lexer, true);
+        return scan_name_plus_suffix(scanner, lexer, valid_symbols);
     }
     if (lexer->lookahead == '[') {
-        // The candidate index extends across lines up to its matching `]`.
-        uint32_t depth = 0;
-        bool structured = false;
-        bool process_substitution = false;
-        while (!at_eof(lexer)) {
-            int32_t c = lexer->lookahead;
-            structured |= is_word_break(c) && (c != '\\' || scanner->backtick_depth > 0);
-            if (c == '[') {
-                depth++;
-            } else if (c == ']' && --depth == 0) {
-                advance(lexer);
-                break;
-            } else if (c == '\\') {
-                advance(lexer);
-            } else if (c == '\'' || c == '"' || c == '`') {
-                // Brackets inside quotes do not count (`A["]"]=x`).
-                skip_quoted(lexer);
-                continue;
-            } else if (c == '<' || c == '>') {
-                advance(lexer);
-                process_substitution |= lexer->lookahead == '(';
-                continue;
-            } else if (c == '$') {
-                advance(lexer);
-                if (lexer->lookahead == '(') {
-                    skip_parenthesized(lexer);
-                }
-                continue;
-            }
-            advance(lexer);
-        }
-        if (depth != 0 && !process_substitution) return true;
-        LoopSplice splice = depth == 0 ? scan_assignment_splices(scanner, lexer) : LOOP_SPLICE_UNUSABLE;
-        if (splice == LOOP_SPLICE_DONE && lexer->lookahead == '+') {
-            advance(lexer);
-            splice = scan_assignment_splices(scanner, lexer);
-        }
-        if (splice == LOOP_SPLICE_DONE && lexer->lookahead == '=') return true;
-        if (structured) {
-            lexer->result_symbol = EXTGLOB_PREFIX;
-            return valid_symbols[EXTGLOB_PREFIX];
-        }
-        if (splice != LOOP_SPLICE_DONE) return finish_escaped_word_prefix(scanner, lexer, valid_symbols, splice);
-        return valid_symbols[EXTGLOB_PREFIX] && continue_extglob_prefix(scanner, lexer, true);
+        return scan_bracketed_name_or_word(scanner, lexer, valid_symbols);
     }
     return valid_symbols[EXTGLOB_PREFIX] && continue_extglob_prefix(scanner, lexer, true);
+}
+
+static bool scan_name_plus_suffix(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
+    advance(lexer);
+    bool had_splice = lexer->lookahead == '\\';
+    LoopSplice splice = scan_assignment_splices(scanner, lexer);
+    if (splice != LOOP_SPLICE_DONE) {
+        return finish_escaped_word_prefix(scanner, lexer, valid_symbols, splice);
+    }
+    if (lexer->lookahead == '=') return true;
+    if (!valid_symbols[EXTGLOB_PREFIX] || (had_splice && lexer->lookahead == '(')) {
+        return false;
+    }
+    if (lexer->lookahead == '(') {
+        GroupKind kind = scan_extglob_group(lexer);
+        lexer->result_symbol = EXTGLOB_PREFIX;
+        return kind == GROUP_STRUCTURED || (kind == GROUP_LITERAL && continue_extglob_prefix(scanner, lexer, true));
+    }
+    return continue_extglob_prefix(scanner, lexer, true);
+}
+
+typedef struct {
+    uint32_t word_brackets;
+    uint32_t index_brackets;
+    bool structured;
+    bool process_substitution;
+} SubscriptProbe;
+
+static SubscriptProbe scan_subscript(Scanner *scanner, TSLexer *lexer);
+static bool scan_subscript_substitution(TSLexer *lexer, int32_t opening, SubscriptProbe *probe);
+
+static bool scan_bracketed_name_or_word(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
+    SubscriptProbe probe = scan_subscript(scanner, lexer);
+    if (probe.index_brackets != 0 && !probe.process_substitution) return true;
+
+    LoopSplice splice = LOOP_SPLICE_UNUSABLE;
+    if (probe.index_brackets == 0) {
+        while (probe.word_brackets > 0 && lexer->lookahead == ']') {
+            probe.word_brackets--;
+            advance(lexer);
+        }
+        if (probe.word_brackets == 0) splice = scan_assignment_splices(scanner, lexer);
+    }
+    if (splice == LOOP_SPLICE_DONE && lexer->lookahead == '+') {
+        advance(lexer);
+        splice = scan_assignment_splices(scanner, lexer);
+    }
+    if (splice == LOOP_SPLICE_DONE && lexer->lookahead == '=') return true;
+    if (probe.structured) {
+        lexer->result_symbol = EXTGLOB_PREFIX;
+        return valid_symbols[EXTGLOB_PREFIX];
+    }
+    if (splice != LOOP_SPLICE_DONE) return finish_escaped_word_prefix(scanner, lexer, valid_symbols, splice);
+    return valid_symbols[EXTGLOB_PREFIX] && continue_extglob_prefix(scanner, lexer, true);
+}
+
+// code-gauge-allow functionCognitiveComplexity -- The same scan tracks Bash word brackets and the parser index boundary.
+static SubscriptProbe scan_subscript(Scanner *scanner, TSLexer *lexer) {
+    SubscriptProbe probe = {0};
+    while (!at_eof(lexer)) {
+        int32_t c = lexer->lookahead;
+        probe.structured |= is_word_break(c) && (c != '\\' || scanner->backtick_depth > 0);
+        if (c == '[') {
+            probe.word_brackets++;
+            probe.index_brackets++;
+        } else if (c == ']') {
+            probe.word_brackets--;
+            probe.index_brackets--;
+            if (probe.word_brackets == 0 || probe.index_brackets == 0) {
+                advance(lexer);
+                break;
+            }
+        } else if (c == '\\') {
+            advance(lexer);
+        } else if (c == '\'' || c == '"' || c == '`') {
+            skip_quoted(lexer);
+            continue;
+        } else if (c == '<' || c == '>' || c == '$') {
+            if (!scan_subscript_substitution(lexer, c, &probe)) break;
+            continue;
+        }
+        advance(lexer);
+    }
+    return probe;
+}
+
+static bool scan_subscript_substitution(TSLexer *lexer, int32_t opening, SubscriptProbe *probe) {
+    advance(lexer);
+    if (lexer->lookahead != '(') return true;
+    if (opening == '$') {
+        skip_parenthesized(lexer, NULL);
+        return true;
+    }
+    probe->process_substitution = true;
+    return skip_parenthesized(lexer, &probe->word_brackets);
 }
 
 static bool scan_timing_word(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
