@@ -3604,7 +3604,9 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
         lexer->result_symbol = DEFERRED_NAME_TAIL;
         lexer->mark_end(lexer);
         DeferredNameTail tail = scan_deferred_name_tail(scanner, lexer, true);
-        return tail.ending == LOOP_SPLICE_DONE && (tail.consumed || lexer->lookahead == '[');
+        bool starts_bracket = lexer->lookahead == '[';
+        if (starts_bracket) lexer->mark_end(lexer);
+        return tail.ending == LOOP_SPLICE_DONE && (tail.consumed || starts_bracket);
     }
     if (valid_symbols[DEFERRED_LOOP_TAIL] && !awaits_deferred_body(scanner)) {
         return scan_loop_variable(scanner, lexer, false, DEFERRED_LOOP_TAIL, false);
