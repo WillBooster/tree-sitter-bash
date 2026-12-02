@@ -2484,7 +2484,6 @@ static bool skip_raw_command_noncode(SubstitutionProbeInput *input, uint32_t *po
                                       uint32_t end, bool in_heredoc) {
     if (skip_probe_span(input->command_comments.contents, input->command_comments.size,
                         &input->command_comment_index, position)) return true;
-    if (skip_probe_span(input->shell_quotes.contents, input->shell_quotes.size, &input->shell_quote_index, position)) return true;
     const int32_t *source = input->buffered.contents;
     if (in_heredoc && source[*position] == '#' && (*position == start || is_separator(source[*position - 1]))) {
         while (*position < end && source[*position] != '\n') (*position)++;
@@ -2501,6 +2500,8 @@ static uint32_t raw_command_end(SubstitutionProbeInput *input, uint32_t content_
     int32_t quote = 0;
     uint32_t i = content_start;
     while (i < end) {
+        if ((in_heredoc || !quote) &&
+            skip_probe_span(input->shell_quotes.contents, input->shell_quotes.size, &input->shell_quote_index, &i)) continue;
         if (!quote && skip_raw_command_noncode(input, &i, content_start, end, in_heredoc)) continue;
         int32_t c = input->buffered.contents[i++];
         if (c == '\\' && quote != '\'') {
@@ -2597,13 +2598,24 @@ static bool count_process_heredoc_brackets(SubstitutionProbeInput *input, uint32
     return true;
 }
 
-static bool skip_printed_subscript_expansion(SubstitutionProbeInput *input, uint32_t *position, bool quoted) {
+static bool printed_command_has_heredoc(SubstitutionProbeInput *input, uint32_t start, uint32_t end) {
+    while (input->heredoc_body_index < input->heredoc_bodies.size &&
+           input->heredoc_bodies.contents[input->heredoc_body_index].start < start) input->heredoc_body_index++;
+    return input->heredoc_body_index < input->heredoc_bodies.size &&
+           input->heredoc_bodies.contents[input->heredoc_body_index].start < end;
+}
+
+static bool skip_printed_subscript_expansion(SubstitutionProbeInput *input, uint32_t *position, bool quoted,
+                                             uint32_t *depth) {
     uint32_t start = *position;
     if (!skip_probe_span(input->quote_substitutions.contents, input->quote_substitutions.size,
                          &input->quote_substitution_index, position)) return false;
     if (!quoted && input->buffered.contents[start + 1] == '(') {
-        uint32_t end = raw_command_end(input, start + 2, *position, false);
+        bool has_heredoc = printed_command_has_heredoc(input, start, *position);
+        uint32_t limit = has_heredoc ? input->position : *position;
+        uint32_t end = raw_command_end(input, start + 2, limit, has_heredoc);
         if (end) *position = end;
+        else if (has_heredoc) *depth = 0;
     }
     return true;
 }
@@ -2616,7 +2628,7 @@ static void count_printed_subscript_brackets(SubstitutionProbeInput *input, uint
     while (*depth > 0 && i < input->position) {
         if (!quote && count_process_heredoc_brackets(input, &i, depth)) continue;
         if (!quote && skip_probe_span(input->shell_quotes.contents, input->shell_quotes.size, &input->shell_quote_index, &i)) continue;
-        if (skip_printed_subscript_expansion(input, &i, quote != 0)) continue;
+        if (skip_printed_subscript_expansion(input, &i, quote != 0, depth)) continue;
         if (!quote && skip_probe_span(input->command_comments.contents, input->command_comments.size, &input->command_comment_index, &i)) continue;
         int32_t c = *array_get(&input->buffered, i);
         i++;
