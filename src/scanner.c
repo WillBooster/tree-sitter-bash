@@ -2003,7 +2003,7 @@ static void push_ansi_c_escape(TSLexer *lexer, CodePoints *out, bool literal_inv
     }
     if (c >= '0' && c <= '7') {
         bool has_digits;
-        array_push(out, read_number(lexer, 8, 3, &has_digits));
+        array_push(out, (uint8_t)read_number(lexer, 8, 3, &has_digits));
         return;
     }
     int max_digits = c == 'x' ? 2 : c == 'u' ? 4 : c == 'U' ? 8 : 0;
