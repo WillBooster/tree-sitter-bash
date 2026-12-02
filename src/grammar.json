@@ -3302,6 +3302,10 @@
           "name": "word"
         },
         {
+          "type": "SYMBOL",
+          "name": "bracketed_word"
+        },
+        {
           "type": "ALIAS",
           "content": {
             "type": "SYMBOL",
@@ -3358,6 +3362,76 @@
           },
           "named": true,
           "value": "word"
+        }
+      ]
+    },
+    "bracketed_word": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "ALIAS",
+              "content": {
+                "type": "SYMBOL",
+                "name": "_bracketed_word_prefix"
+              },
+              "named": true,
+              "value": "word"
+            },
+            {
+              "type": "ALIAS",
+              "content": {
+                "type": "SYMBOL",
+                "name": "_joined_bracketed_word_prefix"
+              },
+              "named": true,
+              "value": "word"
+            }
+          ]
+        },
+        {
+          "type": "NONKEYWORD_TOKEN",
+          "content": {
+            "type": "IMMEDIATE_TOKEN",
+            "content": {
+              "type": "STRING",
+              "value": "["
+            }
+          }
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "SYMBOL",
+              "name": "_subscript_index"
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
+        },
+        {
+          "type": "NONKEYWORD_TOKEN",
+          "content": {
+            "type": "STRING",
+            "value": "]"
+          }
+        }
+      ]
+    },
+    "_joined_bracketed_word_prefix": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "SYMBOL",
+          "name": "_deferred_bracketed_word_prefix"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "_deferred_name_tail"
         }
       ]
     },
@@ -6080,6 +6154,14 @@
     {
       "type": "SYMBOL",
       "name": "_deferred_name_tail"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_bracketed_word_prefix"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_deferred_bracketed_word_prefix"
     }
   ],
   "inline": [

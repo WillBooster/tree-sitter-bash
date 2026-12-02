@@ -174,6 +174,8 @@ module.exports = grammar({
     sym('_deferred_operator_tail'),
     sym('_deferred_assignment_name'),
     sym('_deferred_name_tail'),
+    sym('_bracketed_word_prefix'),
+    sym('_deferred_bracketed_word_prefix'),
   ],
 
   // Bash removes the backslash before `$` (and before `"` where the backquotes are inside double quotes)
@@ -701,6 +703,7 @@ module.exports = grammar({
     _word_part: ($) =>
       choice(
         $.word,
+        $.bracketed_word,
         // Literal text that the scanner ends before a structured extglob group (`foo@($x)`).
         alias(sym('_extglob_prefix'), $.word),
         $.extglob_pattern,
@@ -715,6 +718,16 @@ module.exports = grammar({
         $.process_substitution,
         alias(sym('_bare_dollar'), $.word)
       ),
+
+    bracketed_word: ($) =>
+      seq(
+        choice(alias(sym('_bracketed_word_prefix'), $.word), alias($._joined_bracketed_word_prefix, $.word)),
+        token.nonkeyword(token.immediate('[')),
+        optional($._subscript_index),
+        token.nonkeyword(']')
+      ),
+
+    _joined_bracketed_word_prefix: () => seq(sym('_deferred_bracketed_word_prefix'), sym('_deferred_name_tail')),
 
     // An extglob group (`@(a|b)`) is part of the word; `!(` only inside a word, since a leading `!`
     // before `(` negates a subshell.

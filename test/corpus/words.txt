@@ -3230,13 +3230,13 @@ echo `A[\$k]+\
   (command
     (command_name
       (concatenation
-        (word)
-        (word)
-        (command_substitution
-          (command
-            (command_name
-              (word))
-            (word)))
+        (bracketed_word
+          (word)
+          (command_substitution
+            (command
+              (command_name
+                (word))
+              (word))))
         (word)
         (word)
         (extglob_pattern
@@ -3245,13 +3245,13 @@ echo `A[\$k]+\
   (command
     (command_name
       (concatenation
-        (word)
-        (word)
-        (process_substitution
-          (command
-            (command_name
-              (word))
-            (word)))
+        (bracketed_word
+          (word)
+          (process_substitution
+            (command
+              (command_name
+                (word))
+              (word))))
         (word)
         (word)
         (extglob_pattern
@@ -3264,10 +3264,10 @@ echo `A[\$k]+\
       (command
         (command_name
           (concatenation
-            (word)
-            (word)
-            (simple_expansion
-              (variable_name))
+            (bracketed_word
+              (word)
+              (simple_expansion
+                (variable_name)))
             (word)
             (extglob_pattern
               (simple_expansion
@@ -3291,13 +3291,13 @@ A[<(printf x # ]
   (command
     (command_name
       (concatenation
-        (word)
-        (word)
-        (process_substitution
-          (command
-            (command_name
-              (word))
-            (word)))
+        (bracketed_word
+          (word)
+          (process_substitution
+            (command
+              (command_name
+                (word))
+              (word))))
         (word))))
   (command
     (variable_assignment
@@ -3313,13 +3313,13 @@ A[<(printf x # ]
   (command
     (command_name
       (concatenation
-        (word)
-        (word)
-        (process_substitution
-          (command
-            (command_name
-              (word))
-            (word)))
+        (bracketed_word
+          (word)
+          (process_substitution
+            (command
+              (command_name
+                (word))
+              (word))))
         (word)
         (word))))
   (command
@@ -3385,17 +3385,17 @@ A[<(: $(case x in (x) : ];; esac))]=plain
   (command
     (command_name
       (concatenation
-        (word)
-        (word)
-        (process_substitution
-          (case_statement
-            (word)
-            (case_item
+        (bracketed_word
+          (word)
+          (process_substitution
+            (case_statement
               (word)
-              (command
-                (command_name
-                  (word))
-                (word)))))
+              (case_item
+                (word)
+                (command
+                  (command_name
+                    (word))
+                  (word))))))
         (word))))
   (command
     (variable_assignment
@@ -3430,17 +3430,17 @@ A[<(: $(case x in (x) : ];; esac))]=plain
   (command
     (command_name
       (concatenation
-        (word)
-        (word)
-        (process_substitution
-          (command
-            (command_name
-              (word))
-            (heredoc_redirect
-              (heredoc_start)))
-          (heredoc_body
-            (heredoc_content)
-            (heredoc_end)))
+        (bracketed_word
+          (word)
+          (process_substitution
+            (command
+              (command_name
+                (word))
+              (heredoc_redirect
+                (heredoc_start)))
+            (heredoc_body
+              (heredoc_content)
+              (heredoc_end))))
         (word))))
   (command
     (variable_assignment
@@ -3485,34 +3485,81 @@ A[<(: $(case x in (x) : ];; esac))]=plain
   (command
     (command_name
       (concatenation
-        (word)
-        (word)
-        (process_substitution
-          (command
-            (command_name
-              (word))
-            (heredoc_redirect
-              (heredoc_start)))
-          (heredoc_body
-            (heredoc_content)
-            (heredoc_end)))
+        (bracketed_word
+          (word)
+          (process_substitution
+            (command
+              (command_name
+                (word))
+              (heredoc_redirect
+                (heredoc_start)))
+            (heredoc_body
+              (heredoc_content)
+              (heredoc_end))))
         (word))))
   (command
     (command_name
       (concatenation
-        (word)
-        (word)
-        (process_substitution
-          (command
-            (command_name
-              (word))
-            (command_substitution
-              (case_statement
-                (word)
-                (case_item
+        (bracketed_word
+          (word)
+          (process_substitution
+            (command
+              (command_name
+                (word))
+              (command_substitution
+                (case_statement
                   (word)
-                  (command
-                    (command_name
-                      (word))
-                    (word)))))))
+                  (case_item
+                    (word)
+                    (command
+                      (command_name
+                        (word))
+                      (word))))))))
         (word)))))
+
+================================================================================
+Separators inside a bracketed command name remain part of the word
+================================================================================
+
+for i in a; do
+  A[$k; two]+\
+\x@($y); printf '%s\n' after
+  A[$(printf K)
+next]
+done
+
+--------------------------------------------------------------------------------
+
+(program
+  (for_statement
+    (variable_name)
+    (word)
+    (do_group
+      (command
+        (command_name
+          (concatenation
+            (bracketed_word
+              (word)
+              (simple_expansion
+                (variable_name))
+              (word))
+            (word)
+            (word)
+            (extglob_pattern
+              (simple_expansion
+                (variable_name))))))
+      (command
+        (command_name
+          (word))
+        (raw_string)
+        (word))
+      (command
+        (command_name
+          (bracketed_word
+            (word)
+            (command_substitution
+              (command
+                (command_name
+                  (word))
+                (word)))
+            (word)))))))

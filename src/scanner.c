@@ -68,6 +68,8 @@ enum TokenType {
     DEFERRED_OPERATOR_TAIL,
     DEFERRED_ASSIGNMENT_NAME,
     DEFERRED_NAME_TAIL,
+    BRACKETED_WORD_PREFIX,
+    DEFERRED_BRACKETED_WORD_PREFIX,
 };
 
 enum { COMMAND_CLOSER_PENDING = 1, ARITHMETIC_DISTANCE = 0x80, ARITHMETIC_DISTANCE_MASK = 0x7f };
@@ -2631,7 +2633,8 @@ static bool finish_escaped_word_prefix(Scanner *scanner, TSLexer *lexer, const b
     return splice == LOOP_SPLICE_QUOTE_ESCAPE;
 }
 
-static bool scan_bracketed_name_or_word(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols);
+static bool scan_bracketed_name_or_word(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols,
+                                        enum TokenType bracketed_prefix);
 static bool scan_name_plus_suffix(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols, bool after_body);
 
 // A name at a position where both an assignment and a word may start: `name=`, `name+=`, and
@@ -2650,7 +2653,7 @@ static bool scan_name_or_extglob_prefix(Scanner *scanner, TSLexer *lexer, const 
         return scan_name_plus_suffix(scanner, lexer, valid_symbols, false);
     }
     if (lexer->lookahead == '[') {
-        return scan_bracketed_name_or_word(scanner, lexer, valid_symbols);
+        return scan_bracketed_name_or_word(scanner, lexer, valid_symbols, BRACKETED_WORD_PREFIX);
     }
     if (lexer->lookahead == '\\' && !scanner->joined_line && awaits_deferred_body(scanner)) {
         LoopSplice splice = scan_assignment_splices(scanner, lexer, false);
@@ -2692,7 +2695,9 @@ typedef struct {
 static SubscriptProbe scan_subscript(Scanner *scanner, TSLexer *lexer);
 static bool scan_subscript_substitution(TSLexer *lexer, int32_t opening, SubscriptProbe *probe);
 
-static bool scan_bracketed_name_or_word(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
+// code-gauge-allow functionCognitiveComplexity -- Keep the assignment boundary and the structured word fallback on one lexer cursor.
+static bool scan_bracketed_name_or_word(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols,
+                                        enum TokenType bracketed_prefix) {
     SubscriptProbe probe = scan_subscript(scanner, lexer);
     if (probe.index_brackets != 0) return true;
 
@@ -2710,8 +2715,9 @@ static bool scan_bracketed_name_or_word(Scanner *scanner, TSLexer *lexer, const 
     }
     if (assignment_splice_continues(splice) && lexer->lookahead == '=') return true;
     if (probe.structured) {
-        lexer->result_symbol = EXTGLOB_PREFIX;
-        return valid_symbols[EXTGLOB_PREFIX];
+        enum TokenType prefix = valid_symbols[bracketed_prefix] ? bracketed_prefix : EXTGLOB_PREFIX;
+        lexer->result_symbol = prefix;
+        return valid_symbols[prefix];
     }
     if (splice != LOOP_SPLICE_DONE) return finish_escaped_word_prefix(scanner, lexer, valid_symbols, splice);
     return valid_symbols[EXTGLOB_PREFIX] && continue_extglob_prefix(scanner, lexer, true);
@@ -2939,7 +2945,9 @@ static bool preview_deferred_assignment_name(Scanner *scanner, TSLexer *lexer, c
     if (!valid_symbols[symbol]) return false;
     lexer->result_symbol = symbol;
     if (lexer->lookahead == '[' && has_suffix) {
-        return scan_bracketed_name_or_word(scanner, lexer, valid_symbols) && lexer->result_symbol == symbol;
+        enum TokenType prefix = DEFERRED_BRACKETED_WORD_PREFIX;
+        return scan_bracketed_name_or_word(scanner, lexer, valid_symbols, prefix) &&
+               (lexer->result_symbol == symbol || lexer->result_symbol == prefix);
     }
     if (lexer->lookahead == '+') {
         advance(lexer);

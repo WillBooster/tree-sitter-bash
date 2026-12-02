@@ -207,6 +207,10 @@
           "named": true
         },
         {
+          "type": "bracketed_word",
+          "named": true
+        },
+        {
           "type": "command_substitution",
           "named": true
         },
@@ -426,6 +430,10 @@
             "named": true
           },
           {
+            "type": "bracketed_word",
+            "named": true
+          },
+          {
             "type": "command_substitution",
             "named": true
           },
@@ -490,6 +498,10 @@
             "named": true
           },
           {
+            "type": "bracketed_word",
+            "named": true
+          },
+          {
             "type": "command_substitution",
             "named": true
           },
@@ -531,6 +543,57 @@
           }
         ]
       }
+    }
+  },
+  {
+    "type": "bracketed_word",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "ansi_c_string",
+          "named": true
+        },
+        {
+          "type": "arithmetic_expansion",
+          "named": true
+        },
+        {
+          "type": "command_substitution",
+          "named": true
+        },
+        {
+          "type": "expansion",
+          "named": true
+        },
+        {
+          "type": "process_substitution",
+          "named": true
+        },
+        {
+          "type": "raw_string",
+          "named": true
+        },
+        {
+          "type": "simple_expansion",
+          "named": true
+        },
+        {
+          "type": "string",
+          "named": true
+        },
+        {
+          "type": "translated_string",
+          "named": true
+        },
+        {
+          "type": "word",
+          "named": true
+        }
+      ]
     }
   },
   {
@@ -597,6 +660,10 @@
           },
           {
             "type": "arithmetic_expansion",
+            "named": true
+          },
+          {
+            "type": "bracketed_word",
             "named": true
           },
           {
@@ -688,6 +755,10 @@
             "named": true
           },
           {
+            "type": "bracketed_word",
+            "named": true
+          },
+          {
             "type": "command_substitution",
             "named": true
           },
@@ -755,6 +826,10 @@
           },
           {
             "type": "arithmetic_expansion",
+            "named": true
+          },
+          {
+            "type": "bracketed_word",
             "named": true
           },
           {
@@ -856,6 +931,10 @@
           "named": true
         },
         {
+          "type": "bracketed_word",
+          "named": true
+        },
+        {
           "type": "command_substitution",
           "named": true
         },
@@ -948,6 +1027,10 @@
         },
         {
           "type": "arithmetic_expansion",
+          "named": true
+        },
+        {
+          "type": "bracketed_word",
           "named": true
         },
         {
@@ -1087,6 +1170,10 @@
           },
           {
             "type": "arithmetic_expansion",
+            "named": true
+          },
+          {
+            "type": "bracketed_word",
             "named": true
           },
           {
@@ -1359,6 +1446,10 @@
             "named": true
           },
           {
+            "type": "bracketed_word",
+            "named": true
+          },
+          {
             "type": "command_substitution",
             "named": true
           },
@@ -1452,6 +1543,10 @@
           },
           {
             "type": "arithmetic_expansion",
+            "named": true
+          },
+          {
+            "type": "bracketed_word",
             "named": true
           },
           {
@@ -1595,6 +1690,10 @@
           },
           {
             "type": "arithmetic_expansion",
+            "named": true
+          },
+          {
+            "type": "bracketed_word",
             "named": true
           },
           {
@@ -1822,6 +1921,10 @@
             "named": true
           },
           {
+            "type": "bracketed_word",
+            "named": true
+          },
+          {
             "type": "command_substitution",
             "named": true
           },
@@ -1987,6 +2090,10 @@
           "named": true
         },
         {
+          "type": "bracketed_word",
+          "named": true
+        },
+        {
           "type": "command_substitution",
           "named": true
         },
@@ -2141,6 +2248,10 @@
           "named": true
         },
         {
+          "type": "bracketed_word",
+          "named": true
+        },
+        {
           "type": "command_substitution",
           "named": true
         },
@@ -2255,6 +2366,10 @@
         },
         {
           "type": "binary_test",
+          "named": true
+        },
+        {
+          "type": "bracketed_word",
           "named": true
         },
         {
@@ -2550,6 +2665,10 @@
             "named": true
           },
           {
+            "type": "bracketed_word",
+            "named": true
+          },
+          {
             "type": "command_substitution",
             "named": true
           },
@@ -2834,6 +2953,10 @@
           "named": true
         },
         {
+          "type": "bracketed_word",
+          "named": true
+        },
+        {
           "type": "command_substitution",
           "named": true
         },
@@ -3076,6 +3199,10 @@
             "named": true
           },
           {
+            "type": "bracketed_word",
+            "named": true
+          },
+          {
             "type": "command_substitution",
             "named": true
           },
@@ -3178,6 +3305,10 @@
             "named": true
           },
           {
+            "type": "bracketed_word",
+            "named": true
+          },
+          {
             "type": "command_substitution",
             "named": true
           },
@@ -3273,6 +3404,11 @@
         ]
       }
     }
+  },
+  {
+    "type": "word",
+    "named": true,
+    "fields": {}
   },
   {
     "type": "!",
@@ -3645,10 +3781,6 @@
   {
     "type": "while",
     "named": false
-  },
-  {
-    "type": "word",
-    "named": true
   },
   {
     "type": "{",
