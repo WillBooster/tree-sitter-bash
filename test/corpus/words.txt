@@ -3436,6 +3436,8 @@ K
 # "
 : "x"
 )]=plain
+A[<(: $'a\'[b')]=plain
+A[<(: "a`printf '"['`")]=plain
 A[<(: $(case x in (x) : ];; esac))]=plain
 
 --------------------------------------------------------------------------------
@@ -3773,6 +3775,32 @@ A[<(: $(case x in (x) : ];; esac))]=plain
               (string
                 (string_content)))))
         (word))))
+  (command
+    (variable_assignment
+      (subscript
+        (variable_name)
+        (process_substitution
+          (command
+            (command_name
+              (word))
+            (ansi_c_string))))
+      (word)))
+  (command
+    (variable_assignment
+      (subscript
+        (variable_name)
+        (process_substitution
+          (command
+            (command_name
+              (word))
+            (string
+              (string_content)
+              (command_substitution
+                (command
+                  (command_name
+                    (word))
+                  (raw_string)))))))
+      (word)))
   (command
     (command_name
       (concatenation

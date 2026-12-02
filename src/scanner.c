@@ -628,6 +628,7 @@ typedef struct {
     uint32_t arithmetic_command;
     uint32_t compact_position;
     uint32_t quote_substitution;
+    uint32_t shell_quote;
 } SubstitutionProbeFrame;
 
 typedef struct {
@@ -655,6 +656,8 @@ typedef struct {
     uint32_t heredoc_body_index;
     SubstitutionProbeSpans quote_substitutions;
     uint32_t quote_substitution_index;
+    SubstitutionProbeSpans shell_quotes;
+    uint32_t shell_quote_index;
 } SubstitutionProbeInput;
 
 typedef struct {
@@ -726,6 +729,12 @@ static SubstitutionProbeHeredoc probe_heredoc_delimiter(SubstitutionProbeInput *
 static bool probe_heredoc_end(SubstitutionProbeInput *input, SubstitutionProbeHeredoc *heredoc);
 static void push_ansi_c_escape(TSLexer *lexer, CodePoints *out, bool literal_invalid_unicode);
 static void probe_ansi_c_escape(SubstitutionProbeInput *input, CodePoints *out);
+
+static uint32_t record_shell_quote(SubstitutionProbeInput *input, uint32_t start) {
+    if (input->bounded_delimiter != ')') return 0;
+    array_push(&input->shell_quotes, ((SubstitutionProbeSpan){.start = start}));
+    return input->shell_quotes.size;
+}
 
 static SubstitutionProbeResult probe_substitution(SubstitutionProbeInput *input, bool comments, bool recover_assignment, bool recover_case) {
     SubstitutionProbeResult result = {.arithmetic = true, .safe_distance = ARITHMETIC_DISTANCE_MASK};
@@ -935,6 +944,7 @@ static SubstitutionProbeResult probe_substitution(SubstitutionProbeInput *input,
             if (comments && frame.quote_substitution) {
                 array_get(&input->quote_substitutions, frame.quote_substitution - 1)->end = input->position;
             }
+            if (frame.shell_quote) array_get(&input->shell_quotes, frame.shell_quote - 1)->end = input->position;
             word_start = delimiter == ')' && !frame.substitution &&
                          !(frame.delimiter & (AMBIGUOUS_PAREN | WORD_PAREN | WORD_END_PAREN));
             if (input->bounded_delimiter && delimiters.size == 0) {
@@ -1141,7 +1151,8 @@ static SubstitutionProbeResult probe_substitution(SubstitutionProbeInput *input,
                 array_push(&delimiters, ((SubstitutionProbeFrame){.delimiter = next, .substitution = substitution, .quote_substitution = quote_substitution}));
             } else if (!quoted && probe_lookahead(input) == '\'') {
                 uint8_t quote = !comments && body ? '\'' : ANSI_SINGLE_QUOTE;
-                array_push(&delimiters, ((SubstitutionProbeFrame){.delimiter = quote}));
+                uint32_t shell_quote = record_shell_quote(input, input->position - 1);
+                array_push(&delimiters, ((SubstitutionProbeFrame){.delimiter = quote, .shell_quote = shell_quote}));
                 probe_advance(input);
             }
             continue;
@@ -1267,7 +1278,8 @@ static SubstitutionProbeResult probe_substitution(SubstitutionProbeInput *input,
             continue;
         }
         if ((c == '`' && (comments || quoted)) || (!quoted && (c == '\'' || c == '"'))) {
-            array_push(&delimiters, ((SubstitutionProbeFrame){.delimiter = c}));
+            uint32_t shell_quote = record_shell_quote(input, input->position);
+            array_push(&delimiters, ((SubstitutionProbeFrame){.delimiter = c, .shell_quote = shell_quote}));
         } else if (!quoted && c == '(' && delimiter == ')') {
             uint16_t role = frame.delimiter & (WORD_PAREN | REGEX_OPERAND) ? WORD_PAREN : frame.delimiter & CONDITIONAL_CONTEXT;
             uint16_t context = frame.delimiter & COMMAND_CONTEXT;
@@ -1668,6 +1680,7 @@ static bool probe_word_boundary(SubstitutionProbeInput *input) {
 }
 
 static void delete_substitution_probe(SubstitutionProbeInput *input) {
+    array_delete(&input->shell_quotes);
     array_delete(&input->quote_substitutions);
     array_delete(&input->heredoc_bodies);
     array_delete(&input->normalized_spans);
@@ -2471,6 +2484,7 @@ static bool skip_raw_command_noncode(SubstitutionProbeInput *input, uint32_t *po
                                       uint32_t end, bool in_heredoc) {
     if (skip_probe_span(input->command_comments.contents, input->command_comments.size,
                         &input->command_comment_index, position)) return true;
+    if (skip_probe_span(input->shell_quotes.contents, input->shell_quotes.size, &input->shell_quote_index, position)) return true;
     const int32_t *source = input->buffered.contents;
     if (in_heredoc && source[*position] == '#' && (*position == start || is_separator(source[*position - 1]))) {
         while (*position < end && source[*position] != '\n') (*position)++;
@@ -2583,6 +2597,17 @@ static bool count_process_heredoc_brackets(SubstitutionProbeInput *input, uint32
     return true;
 }
 
+static bool skip_printed_subscript_expansion(SubstitutionProbeInput *input, uint32_t *position, bool quoted) {
+    uint32_t start = *position;
+    if (!skip_probe_span(input->quote_substitutions.contents, input->quote_substitutions.size,
+                         &input->quote_substitution_index, position)) return false;
+    if (!quoted && input->buffered.contents[start + 1] == '(') {
+        uint32_t end = raw_command_end(input, start + 2, *position, false);
+        if (end) *position = end;
+    }
+    return true;
+}
+
 // Bash counts unquoted brackets in a process substitution's words, outside nested substitutions.
 // code-gauge-allow functionCognitiveComplexity -- Keep expansion spans, raw quotes and brackets in one forward pass.
 static void count_printed_subscript_brackets(SubstitutionProbeInput *input, uint32_t *depth) {
@@ -2590,14 +2615,8 @@ static void count_printed_subscript_brackets(SubstitutionProbeInput *input, uint
     uint32_t i = 0;
     while (*depth > 0 && i < input->position) {
         if (!quote && count_process_heredoc_brackets(input, &i, depth)) continue;
-        uint32_t start = i;
-        if (skip_probe_span(input->quote_substitutions.contents, input->quote_substitutions.size, &input->quote_substitution_index, &i)) {
-            if (!quote && input->buffered.contents[start + 1] == '(') {
-                uint32_t end = raw_command_end(input, start + 2, i, false);
-                if (end) i = end;
-            }
-            continue;
-        }
+        if (!quote && skip_probe_span(input->shell_quotes.contents, input->shell_quotes.size, &input->shell_quote_index, &i)) continue;
+        if (skip_printed_subscript_expansion(input, &i, quote != 0)) continue;
         if (!quote && skip_probe_span(input->command_comments.contents, input->command_comments.size, &input->command_comment_index, &i)) continue;
         int32_t c = *array_get(&input->buffered, i);
         i++;
@@ -2679,6 +2698,7 @@ static void count_normalized_subscript_brackets(SubstitutionProbeInput *input, u
     remap_probe_spans(&printed.normalized_spans, &input->normalized_spans, positions.contents);
     remap_probe_spans(&printed.heredoc_bodies, &input->heredoc_bodies, positions.contents);
     remap_probe_spans(&printed.quote_substitutions, &input->quote_substitutions, positions.contents);
+    remap_probe_spans(&printed.shell_quotes, &input->shell_quotes, positions.contents);
     array_delete(&positions);
     count_printed_subscript_brackets(&printed, depth);
     delete_substitution_probe(&printed);
