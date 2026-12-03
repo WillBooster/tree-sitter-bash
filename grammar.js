@@ -171,7 +171,7 @@ module.exports = grammar({
 
   supertypes: ($) => [$._statement, $._arithmetic_expression],
 
-  inline: ($) => [$._terminator, $._command_statement, $._compound_command],
+  inline: ($) => [$._sequential_separator, $._terminator, $._command_statement, $._compound_command],
 
   // Until `;;` or `esac`, a case item's statements may belong to a middle item or to the last one.
   conflicts: ($) => [[$._statements, $._last_case_item]],
@@ -185,8 +185,10 @@ module.exports = grammar({
 
     _terminated_statements: ($) => repeat1(seq($._statement, $._terminator)),
 
-    // A newline is significant only where it can end a statement; elsewhere it is whitespace.
-    _terminator: () => choice(token.nonkeyword(';'), token.nonkeyword('&'), sym('_newline')),
+    // A newline is significant only where it can end a statement or a loop header; elsewhere it is whitespace.
+    _sequential_separator: () => choice(token.nonkeyword(';'), sym('_newline')),
+
+    _terminator: ($) => choice($._sequential_separator, token.nonkeyword('&')),
 
     _statement: ($) =>
       choice($._command_statement, $.pipeline, $.list, $.negated_command, $.timed_command, $.coproc_command),
@@ -524,19 +526,23 @@ module.exports = grammar({
       seq(
         field('keyword', choice('for', 'select')),
         field('variable', alias($.word, sym('variable_name'))),
-        // Without a word list the separator is optional (`for i do …`); a newline may precede `in`.
+        // Only a `do` body may follow the variable directly (`for i do …`); a newline may precede `in`.
         choice(
           seq(
-            optional(sym('_newline')),
-            optional(sym('_backtick_comment_boundary')),
-            'in',
-            repeat(seq(optional(sym('_backtick_comment_boundary')), field('value', $._argument))),
-            optional(sym('_backtick_comment_boundary')),
-            $._terminator
+            optional(
+              seq(
+                optional(sym('_newline')),
+                optional(sym('_backtick_comment_boundary')),
+                'in',
+                repeat(seq(optional(sym('_backtick_comment_boundary')), field('value', $._argument))),
+                optional(sym('_backtick_comment_boundary'))
+              )
+            ),
+            $._sequential_separator,
+            field('body', choice($.do_group, $.compound_statement))
           ),
-          optional($._terminator)
-        ),
-        field('body', choice($.do_group, $.compound_statement))
+          field('body', $.do_group)
+        )
       ),
 
     c_style_for_statement: ($) =>
@@ -551,7 +557,7 @@ module.exports = grammar({
         field('update', optional($._arithmetic_expression)),
         sym('_substitution_end'),
         token.nonkeyword('))'),
-        optional($._terminator),
+        optional($._sequential_separator),
         field('body', choice($.do_group, $.compound_statement))
       ),
 
