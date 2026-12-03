@@ -136,16 +136,6 @@
     ]
   },
   {
-    "type": "+=",
-    "named": false,
-    "fields": {}
-  },
-  {
-    "type": "=",
-    "named": false,
-    "fields": {}
-  },
-  {
     "type": "ansi_c_string",
     "named": true,
     "fields": {},
@@ -204,10 +194,6 @@
         },
         {
           "type": "arithmetic_expansion",
-          "named": true
-        },
-        {
-          "type": "bracketed_word",
           "named": true
         },
         {
@@ -430,10 +416,6 @@
             "named": true
           },
           {
-            "type": "bracketed_word",
-            "named": true
-          },
-          {
             "type": "command_substitution",
             "named": true
           },
@@ -498,10 +480,6 @@
             "named": true
           },
           {
-            "type": "bracketed_word",
-            "named": true
-          },
-          {
             "type": "command_substitution",
             "named": true
           },
@@ -543,57 +521,6 @@
           }
         ]
       }
-    }
-  },
-  {
-    "type": "bracketed_word",
-    "named": true,
-    "fields": {},
-    "children": {
-      "multiple": true,
-      "required": true,
-      "types": [
-        {
-          "type": "ansi_c_string",
-          "named": true
-        },
-        {
-          "type": "arithmetic_expansion",
-          "named": true
-        },
-        {
-          "type": "command_substitution",
-          "named": true
-        },
-        {
-          "type": "expansion",
-          "named": true
-        },
-        {
-          "type": "process_substitution",
-          "named": true
-        },
-        {
-          "type": "raw_string",
-          "named": true
-        },
-        {
-          "type": "simple_expansion",
-          "named": true
-        },
-        {
-          "type": "string",
-          "named": true
-        },
-        {
-          "type": "translated_string",
-          "named": true
-        },
-        {
-          "type": "word",
-          "named": true
-        }
-      ]
     }
   },
   {
@@ -660,10 +587,6 @@
           },
           {
             "type": "arithmetic_expansion",
-            "named": true
-          },
-          {
-            "type": "bracketed_word",
             "named": true
           },
           {
@@ -755,10 +678,6 @@
             "named": true
           },
           {
-            "type": "bracketed_word",
-            "named": true
-          },
-          {
             "type": "command_substitution",
             "named": true
           },
@@ -826,10 +745,6 @@
           },
           {
             "type": "arithmetic_expansion",
-            "named": true
-          },
-          {
-            "type": "bracketed_word",
             "named": true
           },
           {
@@ -931,10 +846,6 @@
           "named": true
         },
         {
-          "type": "bracketed_word",
-          "named": true
-        },
-        {
           "type": "command_substitution",
           "named": true
         },
@@ -1027,10 +938,6 @@
         },
         {
           "type": "arithmetic_expansion",
-          "named": true
-        },
-        {
-          "type": "bracketed_word",
           "named": true
         },
         {
@@ -1173,10 +1080,6 @@
             "named": true
           },
           {
-            "type": "bracketed_word",
-            "named": true
-          },
-          {
             "type": "command_substitution",
             "named": true
           },
@@ -1261,11 +1164,6 @@
         ]
       }
     }
-  },
-  {
-    "type": "do",
-    "named": false,
-    "fields": {}
   },
   {
     "type": "do_group",
@@ -1446,10 +1344,6 @@
             "named": true
           },
           {
-            "type": "bracketed_word",
-            "named": true
-          },
-          {
             "type": "command_substitution",
             "named": true
           },
@@ -1543,10 +1437,6 @@
           },
           {
             "type": "arithmetic_expansion",
-            "named": true
-          },
-          {
-            "type": "bracketed_word",
             "named": true
           },
           {
@@ -1644,11 +1534,6 @@
     }
   },
   {
-    "type": "for",
-    "named": false,
-    "fields": {}
-  },
-  {
     "type": "for_statement",
     "named": true,
     "fields": {
@@ -1690,10 +1575,6 @@
           },
           {
             "type": "arithmetic_expansion",
-            "named": true
-          },
-          {
-            "type": "bracketed_word",
             "named": true
           },
           {
@@ -1921,10 +1802,6 @@
             "named": true
           },
           {
-            "type": "bracketed_word",
-            "named": true
-          },
-          {
             "type": "command_substitution",
             "named": true
           },
@@ -2025,11 +1902,6 @@
     }
   },
   {
-    "type": "in",
-    "named": false,
-    "fields": {}
-  },
-  {
     "type": "list",
     "named": true,
     "fields": {
@@ -2087,10 +1959,6 @@
         },
         {
           "type": "binary_test",
-          "named": true
-        },
-        {
-          "type": "bracketed_word",
           "named": true
         },
         {
@@ -2248,10 +2116,6 @@
           "named": true
         },
         {
-          "type": "bracketed_word",
-          "named": true
-        },
-        {
           "type": "command_substitution",
           "named": true
         },
@@ -2366,10 +2230,6 @@
         },
         {
           "type": "binary_test",
-          "named": true
-        },
-        {
-          "type": "bracketed_word",
           "named": true
         },
         {
@@ -2665,10 +2525,6 @@
             "named": true
           },
           {
-            "type": "bracketed_word",
-            "named": true
-          },
-          {
             "type": "command_substitution",
             "named": true
           },
@@ -2771,11 +2627,6 @@
         ]
       }
     }
-  },
-  {
-    "type": "select",
-    "named": false,
-    "fields": {}
   },
   {
     "type": "simple_expansion",
@@ -2950,10 +2801,6 @@
         },
         {
           "type": "binary_test",
-          "named": true
-        },
-        {
-          "type": "bracketed_word",
           "named": true
         },
         {
@@ -3199,10 +3046,6 @@
             "named": true
           },
           {
-            "type": "bracketed_word",
-            "named": true
-          },
-          {
             "type": "command_substitution",
             "named": true
           },
@@ -3274,20 +3117,6 @@
           }
         ]
       },
-      "operator": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "+=",
-            "named": false
-          },
-          {
-            "type": "=",
-            "named": false
-          }
-        ]
-      },
       "value": {
         "multiple": false,
         "required": true,
@@ -3302,10 +3131,6 @@
           },
           {
             "type": "array",
-            "named": true
-          },
-          {
-            "type": "bracketed_word",
             "named": true
           },
           {
@@ -3351,11 +3176,6 @@
         ]
       }
     }
-  },
-  {
-    "type": "variable_name",
-    "named": true,
-    "fields": {}
   },
   {
     "type": "while_statement",
@@ -3404,11 +3224,6 @@
         ]
       }
     }
-  },
-  {
-    "type": "word",
-    "named": true,
-    "fields": {}
   },
   {
     "type": "!",
@@ -3531,6 +3346,10 @@
     "named": false
   },
   {
+    "type": "+=",
+    "named": false
+  },
+  {
     "type": ",",
     "named": false
   },
@@ -3612,6 +3431,10 @@
   },
   {
     "type": "<>",
+    "named": false
+  },
+  {
+    "type": "=",
     "named": false
   },
   {
@@ -3703,6 +3526,10 @@
     "named": false
   },
   {
+    "type": "do",
+    "named": false
+  },
+  {
     "type": "done",
     "named": false
   },
@@ -3727,6 +3554,10 @@
     "named": true
   },
   {
+    "type": "for",
+    "named": false
+  },
+  {
     "type": "function",
     "named": false
   },
@@ -3747,12 +3578,20 @@
     "named": false
   },
   {
+    "type": "in",
+    "named": false
+  },
+  {
     "type": "operator",
     "named": true
   },
   {
     "type": "regex",
     "named": true
+  },
+  {
+    "type": "select",
+    "named": false
   },
   {
     "type": "special_variable_name",
@@ -3779,8 +3618,16 @@
     "named": false
   },
   {
+    "type": "variable_name",
+    "named": true
+  },
+  {
     "type": "while",
     "named": false
+  },
+  {
+    "type": "word",
+    "named": true
   },
   {
     "type": "{",

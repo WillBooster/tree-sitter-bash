@@ -154,28 +154,6 @@ module.exports = grammar({
     sym('_timing_terminator'),
     sym('_backquote_escape'),
     sym('_redirect_destination_start'),
-    sym('_loop_do'),
-    sym('_loop_in'),
-    sym('_loop_variable'),
-    sym('_loop_brace'),
-    sym('_loop_for'),
-    sym('_loop_select'),
-    sym('_loop_header_start'),
-    sym('_assignment_operator'),
-    sym('_append_assignment_operator'),
-    sym('_deferred_loop_for'),
-    sym('_deferred_loop_select'),
-    sym('_deferred_loop_in'),
-    sym('_deferred_loop_do'),
-    sym('_deferred_loop_variable'),
-    sym('_deferred_assignment_operator'),
-    sym('_deferred_append_assignment_operator'),
-    sym('_deferred_loop_tail'),
-    sym('_deferred_operator_tail'),
-    sym('_deferred_assignment_name'),
-    sym('_deferred_name_tail'),
-    sym('_bracketed_word_prefix'),
-    sym('_deferred_bracketed_word_prefix'),
   ],
 
   // Bash removes the backslash before `$` (and before `"` where the backquotes are inside double quotes)
@@ -193,7 +171,7 @@ module.exports = grammar({
 
   supertypes: ($) => [$._statement, $._arithmetic_expression],
 
-  inline: ($) => [$._sequential_separator, $._terminator, $._command_statement, $._compound_command],
+  inline: ($) => [$._terminator, $._command_statement, $._compound_command],
 
   // Until `;;` or `esac`, a case item's statements may belong to a middle item or to the last one.
   conflicts: ($) => [[$._statements, $._last_case_item]],
@@ -207,10 +185,8 @@ module.exports = grammar({
 
     _terminated_statements: ($) => repeat1(seq($._statement, $._terminator)),
 
-    // A newline separates statements and can separate a loop header from its body.
-    _sequential_separator: () => choice(token.nonkeyword(';'), sym('_newline')),
-
-    _terminator: ($) => choice($._sequential_separator, token.nonkeyword('&')),
+    // A newline is significant only where it can end a statement; elsewhere it is whitespace.
+    _terminator: () => choice(token.nonkeyword(';'), token.nonkeyword('&'), sym('_newline')),
 
     _statement: ($) =>
       choice($._command_statement, $.pipeline, $.list, $.negated_command, $.timed_command, $.coproc_command),
@@ -320,22 +296,9 @@ module.exports = grammar({
 
     variable_assignment: ($) =>
       seq(
-        field('name', choice($._assignment_name, $.subscript)),
-        field('operator', choice(alias($._assignment_equals, '='), alias($._assignment_append, '+='))),
+        field('name', choice(sym('variable_name'), $.subscript)),
+        field('operator', token.nonkeyword(token.immediate(choice('=', '+=')))),
         field('value', choice($._argument, $._hash_value, $.array, sym('_empty_value')))
-      ),
-
-    _assignment_name: ($) => choice(sym('variable_name'), alias($._joined_assignment_name, sym('variable_name'))),
-
-    _joined_assignment_name: () => seq(sym('_deferred_assignment_name'), sym('_deferred_name_tail')),
-
-    _assignment_equals: () =>
-      choice(sym('_assignment_operator'), seq(sym('_deferred_assignment_operator'), sym('_deferred_operator_tail'))),
-
-    _assignment_append: () =>
-      choice(
-        sym('_append_assignment_operator'),
-        seq(sym('_deferred_append_assignment_operator'), sym('_deferred_operator_tail'))
       ),
 
     // A value is not at the start of a word, so a leading `#` is literal (`color=#fff`).
@@ -356,7 +319,7 @@ module.exports = grammar({
 
     subscript: ($) =>
       seq(
-        field('name', $._assignment_name),
+        field('name', sym('variable_name')),
         token.nonkeyword(token.immediate('[')),
         field('index', $._subscript_index),
         token.nonkeyword(']')
@@ -454,7 +417,7 @@ module.exports = grammar({
         sym('heredoc_end')
       ),
 
-    compound_statement: ($) => compoundStatement(optional($._terminated_statements), token.nonkeyword('{')),
+    compound_statement: ($) => seq(token.nonkeyword('{'), optional($._terminated_statements), token.nonkeyword('}')),
 
     subshell: ($) => seq(token.nonkeyword('('), optional($._statements), token.nonkeyword(')')),
 
@@ -555,50 +518,30 @@ module.exports = grammar({
         field('body', $.do_group)
       ),
 
-    do_group: ($) => doGroup(optional($._terminated_statements), 'do'),
-
-    _for_do_group: ($) => doGroup(optional($._terminated_statements), alias($._loop_do_word, 'do')),
-
-    _loop_do_word: () => choice(sym('_loop_do'), seq(sym('_deferred_loop_do'), sym('_deferred_loop_tail'))),
-
-    _loop_for_word: () => choice(sym('_loop_for'), seq(sym('_deferred_loop_for'), sym('_deferred_loop_tail'))),
-
-    _loop_select_word: () => choice(sym('_loop_select'), seq(sym('_deferred_loop_select'), sym('_deferred_loop_tail'))),
-
-    _loop_in_word: () => choice(sym('_loop_in'), seq(sym('_deferred_loop_in'), sym('_deferred_loop_tail'))),
-
-    _loop_variable_word: () =>
-      choice(sym('_loop_variable'), seq(sym('_deferred_loop_variable'), sym('_deferred_loop_tail'))),
-
-    _for_brace_group: ($) => compoundStatement(optional($._terminated_statements), alias(sym('_loop_brace'), '{')),
+    do_group: ($) => seq(optional(sym('_backtick_comment_boundary')), 'do', optional($._terminated_statements), 'done'),
 
     for_statement: ($) =>
       seq(
-        field('keyword', choice(alias($._loop_for_word, 'for'), alias($._loop_select_word, 'select'))),
-        sym('_loop_header_start'),
-        field('variable', alias($._loop_variable_word, sym('variable_name'))),
+        field('keyword', choice('for', 'select')),
+        field('variable', alias($.word, sym('variable_name'))),
+        // Without a word list the separator is optional (`for i do …`); a newline may precede `in`.
         choice(
           seq(
-            optional(
-              seq(
-                optional(sym('_newline')),
-                optional(sym('_backtick_comment_boundary')),
-                alias($._loop_in_word, 'in'),
-                repeat(seq(optional(sym('_backtick_comment_boundary')), field('value', $._argument))),
-                optional(sym('_backtick_comment_boundary'))
-              )
-            ),
-            $._sequential_separator,
-            field('body', choice(alias($._for_do_group, $.do_group), alias($._for_brace_group, $.compound_statement)))
+            optional(sym('_newline')),
+            optional(sym('_backtick_comment_boundary')),
+            'in',
+            repeat(seq(optional(sym('_backtick_comment_boundary')), field('value', $._argument))),
+            optional(sym('_backtick_comment_boundary')),
+            $._terminator
           ),
-          field('body', alias($._for_do_group, $.do_group))
-        )
+          optional($._terminator)
+        ),
+        field('body', choice($.do_group, $.compound_statement))
       ),
 
     c_style_for_statement: ($) =>
       seq(
-        alias($._loop_for_word, 'for'),
-        sym('_loop_header_start'),
+        'for',
         token.nonkeyword('(('),
         sym('_substitution_start'),
         field('initializer', optional($._arithmetic_expression)),
@@ -608,8 +551,8 @@ module.exports = grammar({
         field('update', optional($._arithmetic_expression)),
         sym('_substitution_end'),
         token.nonkeyword('))'),
-        optional($._sequential_separator),
-        field('body', choice(alias($._for_do_group, $.do_group), alias($._for_brace_group, $.compound_statement)))
+        optional($._terminator),
+        field('body', choice($.do_group, $.compound_statement))
       ),
 
     case_statement: ($) =>
@@ -703,7 +646,6 @@ module.exports = grammar({
     _word_part: ($) =>
       choice(
         $.word,
-        $.bracketed_word,
         // Literal text that the scanner ends before a structured extglob group (`foo@($x)`).
         alias(sym('_extglob_prefix'), $.word),
         $.extglob_pattern,
@@ -718,16 +660,6 @@ module.exports = grammar({
         $.process_substitution,
         alias(sym('_bare_dollar'), $.word)
       ),
-
-    bracketed_word: ($) =>
-      seq(
-        choice(alias(sym('_bracketed_word_prefix'), $.word), alias($._joined_bracketed_word_prefix, $.word)),
-        token.nonkeyword(token.immediate('[')),
-        optional($._subscript_index),
-        token.nonkeyword(']')
-      ),
-
-    _joined_bracketed_word_prefix: () => seq(sym('_deferred_bracketed_word_prefix'), sym('_deferred_name_tail')),
 
     // An extglob group (`@(a|b)`) is part of the word; `!(` only inside a word, since a leading `!`
     // before `(` negates a subshell.
@@ -1132,22 +1064,6 @@ module.exports = grammar({
     comment: () => choice(token(prec(-10, /#.*/)), sym('_joined_comment'), sym('_backtick_comment')),
   },
 });
-
-/**
- * @param {Parameters<typeof seq>[number]} statements
- * @param {Parameters<typeof seq>[number]} start
- */
-function doGroup(statements, start) {
-  return seq(optional(sym('_backtick_comment_boundary')), start, statements, 'done');
-}
-
-/**
- * @param {Parameters<typeof seq>[number]} statements
- * @param {Parameters<typeof seq>[number]} start
- */
-function compoundStatement(statements, start) {
-  return seq(start, statements, token.nonkeyword('}'));
-}
 
 /**
  * A regular expression matching any single character except the given ones.

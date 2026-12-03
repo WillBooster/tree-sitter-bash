@@ -576,6 +576,9 @@ class ScriptGenerator {
             '3>/dev/null',
             '>| /dev/null',
             '<> /dev/null',
+            '{fd}>/dev/null',
+            '{fd}<>/dev/null',
+            '{fd}>&2',
           ])
         );
         break;
@@ -601,7 +604,7 @@ class ScriptGenerator {
   private heredoc(depth: number): void {
     const indent = this.random.chance(0.3);
     const [word, delimiter, quoted] = this.random.pick(HeredocDelimiters);
-    this.emit(`${indent ? '<<-' : '<<'}${word}`);
+    this.emit(`${this.random.chance(0.2) ? '{fd}' : ''}${indent ? '<<-' : '<<'}${word}`);
     let body = '';
     const lineCount = this.random.int(4);
     for (let index = 0; index < lineCount; index++) {
