@@ -2730,8 +2730,10 @@ static bool scan_file_descriptor(Scanner *scanner, TSLexer *lexer, bool allow_wo
     return allow_word && continue_extglob_prefix(scanner, lexer, true);
 }
 
-static BackquotedRun scan_named_descriptor_backslash(Scanner *scanner, TSLexer *lexer, bool *rewritten);
+static BackquotedRun scan_named_descriptor_backslash(Scanner *scanner, TSLexer *lexer, bool *rewritten, bool *joined);
 
+// Input that is no descriptor is read as the word check would read it from the `{`, except that a line
+// continuation outside backquotes, which that check leaves to the word token, ends the scan.
 // code-gauge-allow functionCognitiveComplexity -- Name scanning and the word fallback share the current cursor and token end.
 // code-gauge-allow functionNcss -- The same cursor must recognize the identifier, its closing brace, and the following operator.
 static bool scan_named_file_descriptor(Scanner *scanner, TSLexer *lexer, bool allow_word) {
@@ -2739,20 +2741,23 @@ static bool scan_named_file_descriptor(Scanner *scanner, TSLexer *lexer, bool al
     bool has_name = false;
     bool closed = false;
     bool rewritten = false;
+    bool joined = false;
     TSLexerCheckpoint end;
     for (;;) {
         int32_t c = lexer->lookahead;
         if (c == '\\') {
-            BackquotedRun run = scan_named_descriptor_backslash(scanner, lexer, &rewritten);
+            BackquotedRun run = scan_named_descriptor_backslash(scanner, lexer, &rewritten, &joined);
             if (run == TEXT_CONTINUED) continue;
-            return allow_word && (word_backslash_continues(run)
+            return !joined && allow_word && (word_backslash_continues(run)
                 ? continue_word(scanner, lexer, true, rewritten)
                 : finish_word_backslash_prefix(lexer, run, true));
         }
         if (closed) break;
         if (c == '}' && has_name) {
             advance(lexer);
-            lexer->get_checkpoint(lexer, &end);
+            // Unlike the current position, the marked end stays in the included range that holds the brace.
+            lexer->mark_end(lexer);
+            lexer->get_mark_end_checkpoint(lexer, &end);
             closed = true;
         } else if (is_ascii_alpha(c) || c == '_' || (has_name && is_ascii_digit(c))) {
             advance(lexer);
@@ -2761,25 +2766,29 @@ static bool scan_named_file_descriptor(Scanner *scanner, TSLexer *lexer, bool al
             break;
         }
     }
-    if (!closed || (lexer->lookahead != '<' && lexer->lookahead != '>')) {
-        if (!has_name && (is_separator(lexer->lookahead) || at_eof(lexer))) return false;
-        return allow_word && continue_word(scanner, lexer, true, rewritten);
+    if (closed && (lexer->lookahead == '<' || lexer->lookahead == '>')) {
+        lexer->mark_end(lexer);
+        advance(lexer);
+        if (lexer->lookahead != '(') {
+            lexer->mark_end_at(lexer, &end);
+            lexer->result_symbol = FILE_DESCRIPTOR;
+            return true;
+        }
+        // A word joined with the process substitution, a token of its own only where backquotes rewrote it.
+        lexer->result_symbol = EXTGLOB_PREFIX;
+        return !joined && allow_word && rewritten;
     }
-    advance(lexer);
-    if (lexer->lookahead == '(') return false;
-    lexer->mark_end_at(lexer, &end);
-    lexer->result_symbol = FILE_DESCRIPTOR;
-    return true;
+    return !joined && allow_word && continue_word(scanner, lexer, true, rewritten);
 }
 
-static BackquotedRun scan_named_descriptor_backslash(Scanner *scanner, TSLexer *lexer, bool *rewritten) {
+static BackquotedRun scan_named_descriptor_backslash(Scanner *scanner, TSLexer *lexer, bool *rewritten, bool *joined) {
     if (scanner->backtick_depth > 0) {
         return read_word_backslashes(scanner, lexer, 0, rewritten);
     }
     advance(lexer);
     if (lexer->lookahead == '\n' && (scanner->joined_line || !awaits_deferred_body(scanner))) {
         advance(lexer);
-        *rewritten = true;
+        *joined = true;
         return TEXT_CONTINUED;
     }
     return read_word_backslashes(scanner, lexer, 1, rewritten);
