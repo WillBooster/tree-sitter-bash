@@ -118,6 +118,7 @@ typedef union {
     TSStateId state;
     bool extra;
     bool starts_extra;
+    bool snapshot_role;
   } shift;
   struct {
     uint8_t type;
@@ -145,7 +146,8 @@ typedef struct {
 } TSLexerMode;
 
 // `parse_actions` packs each action list into one word per action. Every word holds an action's type in bits
-// 0-2, a shift's `extra` flag in bit 3, and in bits 8-23 a shift's state or the word index of a reduce's record.
+// 0-2. On shifts, bit 3 marks an extra, bit 4 opens an extra context, and bit 5 snapshots the leading identifier's role.
+// Bits 8-23 hold the shift destination or the word index of an ordinary reduction record.
 // The first word of a list also holds its action count in bits 25-31; an empty list is a single zero word.
 // Terminal parse-table cells store the action list index in bits 0-14 and `reusable` in bit 15. A reduce record
 // is two words: the symbol and child count, then the dynamic precedence and production id.
@@ -159,6 +161,7 @@ typedef struct {
 #define TS_PARSE_ACTION_TYPE_MASK 0x7u
 #define TS_PARSE_ACTION_EXTRA 0x8u
 #define TS_PARSE_ACTION_EXTRA_START 0x10u
+#define TS_PARSE_ACTION_ROLE_SNAPSHOT 0x20u
 #define TS_PARSE_ACTION_MASK 0xffffffu
 #define TS_PARSE_ACTION_COUNT_SHIFT 25
 #define TS_PARSE_TABLE_REUSABLE_FLAG 0x8000u
