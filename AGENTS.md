@@ -57,15 +57,15 @@
 
 ## Maintenance Scope
 
-This fork maintains only full parsing, and keeps the parser small and fast. When these conflict, prefer, in order: the properties below, a smaller Wasm built by `bun run build-wasm`, then a faster parse.
+This fork maintains only full parsing, and keeps the parser small and fast. When these conflict, prefer, in order: the properties below, a smaller Wasm built by `bun run build-wasm`, then a faster parse. To measure the cost of a syntax feature, compare the same parser with and without that feature. Compare the built Wasm sizes. For parse time, compare medians from interleaved runs on the `script/parse-examples` files.
 
 Judge syntax against the latest stable version of each supported language or dialect. Where versions conflict, use that version’s interpretation. Syntax valid only in older versions may yield `ERROR` or `MISSING` nodes. Do not add version-specific rules solely to preserve an older interpretation.
 
 - Any input parses without crashing or hanging, in time linear in its size.
 - Valid input never yields an incorrect tree without `ERROR` or `MISSING` nodes.
 - Valid input in the files `script/parse-examples` parses yields a correct tree.
-- Other valid input yields a correct tree, except syntax that is rare in real-world code and whose support, measured by removing only that syntax from the current default branch, grows the Wasm by more than 1% or slows the parse of the `script/parse-examples` files by more than 3% (median of interleaved runs); such support may be dropped. Syntax is rare when it is absent from `script/parse-examples` and a search beyond it (e.g., GitHub code search, the language's popular projects) finds it only in tests, documentation, or a handful of projects; record the search and the measured saving in the PR. A test file, conformance suite, or fixture of deliberately unusual code is not evidence of real-world use.
-- Source that is valid only after expanding macros or another preprocessing step (e.g., a macro used as a loop head, a declaration, or an annotation) is not valid input under these rules. Support a common form of it only when that grows the Wasm by at most 1% and slows the parse by at most 3%; otherwise list the files that need it in the known failures and give the reason in the PR.
+- Other valid input yields a correct tree by default. Consider dropping support for syntax only when it is absent from `script/parse-examples` and a search of real-world projects finds at most a handful that use it. Tests, conformance suites, documentation, and deliberately unusual fixtures do not establish real-world use. In the PR, record the search and explain why the measured savings justify the loss of coverage.
+- Source that is valid only after expanding macros or another preprocessing step (e.g., a macro used as a loop head, a declaration, or an annotation) is not valid input under these rules. Add optional support for a common form when the improvement to parsing real-world code justifies the measured cost. List example files that fail because they need preprocessing in the known failures and explain them in the PR.
 - Invalid input need not yield `ERROR` or `MISSING` nodes. Do not add rules, conflicts, lexical states, or external-scanner state only to reject it, and remove existing ones that grow the Wasm or slow the parse.
 - Never add a test asserting that valid syntax yields `ERROR` or `MISSING` nodes, and delete existing ones.
 
