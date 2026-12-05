@@ -26,7 +26,7 @@ new major versions.
 ## Usage
 
 The npm package ships `tree-sitter-bash.wasm`, which supports
-[@willbooster/web-tree-sitter](https://www.npmjs.com/package/@willbooster/web-tree-sitter) 26.3.0 through 28.x as a peer dependency. The package tests use 28.0.0.
+[@willbooster/web-tree-sitter](https://www.npmjs.com/package/@willbooster/web-tree-sitter) 26.3.0 through 28.x as a peer dependency. The package tests use 28.0.1.
 The parser carries the ABI number of WillBooster/tree-sitter (`0x5742000e`), so only that runtime loads it; the
 original tree-sitter runtime and WillBooster runtimes prior to 23.1.0 reject it:
 
