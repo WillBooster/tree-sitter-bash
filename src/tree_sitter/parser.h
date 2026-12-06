@@ -112,24 +112,6 @@ typedef enum {
   TSParseActionTypeReduceExtra,
 } TSParseActionType;
 
-typedef union {
-  struct {
-    uint8_t type;
-    TSStateId state;
-    bool extra;
-    bool starts_extra;
-    bool snapshot_role;
-  } shift;
-  struct {
-    uint8_t type;
-    uint8_t child_count;
-    TSSymbol symbol;
-    int16_t dynamic_precedence;
-    uint16_t production_id;
-  } reduce;
-  uint8_t type;
-} TSParseAction;
-
 typedef struct {
   uint16_t lex_state;
   uint16_t lex_state_after_extra;
