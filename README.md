@@ -26,12 +26,12 @@ new major versions.
 ## Usage
 
 The npm package ships `tree-sitter-bash.wasm`, which supports
-[@willbooster/web-tree-sitter](https://www.npmjs.com/package/@willbooster/web-tree-sitter) 26.3.0 through 28.x or 32.x as a peer dependency. The package tests use 32.1.0.
+[@willbooster/web-tree-sitter](https://www.npmjs.com/package/@willbooster/web-tree-sitter) 26.3.0 through 28.x, 32.x, or 33.3.1 through 33.x as a peer dependency. The package tests use 33.3.1.
 The parser carries the ABI number of WillBooster/tree-sitter (`0x5742000e`), so only that runtime loads it; the
 original tree-sitter runtime and WillBooster runtimes prior to 23.1.0 reject it:
 
 ```sh
-npm install @willbooster/tree-sitter-bash @willbooster/web-tree-sitter@^32.0.0
+npm install @willbooster/tree-sitter-bash @willbooster/web-tree-sitter@^33.3.1
 ```
 
 In Node.js and Bun, load the grammar from its path:
@@ -76,7 +76,7 @@ parser.setLanguage(await Language.load(bash));
 
 The package also ships the node types in `src/node-types.json`.
 
-Upgrade `@willbooster/web-tree-sitter` to 26.3.0 through 28.x or 32.x when upgrading this package. Recovery trees
+Upgrade `@willbooster/web-tree-sitter` to 26.3.0 through 28.x, 32.x, or 33.3.1 through 33.x when upgrading this package. Recovery trees
 for malformed scripts can differ across runtime versions, so review consumers that depend on the exact shape of
 `ERROR` nodes.
 

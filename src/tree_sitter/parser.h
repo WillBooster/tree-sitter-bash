@@ -128,7 +128,8 @@ typedef struct {
 } TSLexerMode;
 
 // `parse_actions` packs each action list into one word per action. Every word holds an action's type in bits
-// 0-2. On shifts, bit 3 marks an extra, bit 4 opens an extra context, and bit 5 snapshots the leading identifier's role.
+// 0-2. On shifts, bit 3 marks an extra, bit 4 opens an extra context, bit 5 snapshots the leading identifier's role,
+// and bit 6 checks the sole guarded reduction in the destination state before shifting.
 // Bits 8-23 hold the shift destination or the word index of an ordinary reduction record.
 // The first word of a list also holds its action count in bits 25-31; an empty list is a single zero word.
 // Terminal parse-table cells store the action list index in bits 0-14 and `reusable` in bit 15. A reduce record
@@ -144,6 +145,7 @@ typedef struct {
 #define TS_PARSE_ACTION_EXTRA 0x8u
 #define TS_PARSE_ACTION_EXTRA_START 0x10u
 #define TS_PARSE_ACTION_ROLE_SNAPSHOT 0x20u
+#define TS_PARSE_ACTION_GUARDED_SHIFT 0x40u
 #define TS_PARSE_ACTION_MASK 0xffffffu
 #define TS_PARSE_ACTION_COUNT_SHIFT 25
 #define TS_PARSE_TABLE_REUSABLE_FLAG 0x8000u
