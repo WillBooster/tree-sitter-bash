@@ -68,6 +68,6 @@
     }
   },
   "overrides": {
-    "cross-spawn": "7.1.2"
+    "cross-spawn": "8.0.0"
   }
 }
