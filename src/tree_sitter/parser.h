@@ -72,6 +72,22 @@ typedef struct {
   uint32_t _opaque[3];
 } TSLexerCheckpoint;
 
+typedef enum {
+  TSBlockCommentClosed,
+  TSBlockCommentClosedWithNul,
+  TSBlockCommentUnterminated,
+} TSBlockCommentResult;
+
+enum {
+  TSCommentStopLF = 1,
+  TSCommentStopCR = 2,
+  TSCommentStopVT = 4,
+  TSCommentStopFF = 8,
+  TSCommentStopNEL = 16,
+  TSCommentStopLS = 32,
+  TSCommentStopPS = 64,
+};
+
 struct TSLexer {
   int32_t lookahead;
   TSSymbol result_symbol;
@@ -102,6 +118,9 @@ struct TSLexer {
    * not read when there is none.
    */
   void (*advance_units)(TSLexer *, uint32_t count, uint32_t line_feeds, uint32_t tail);
+  /** After the opening slash and star, consume a non-nesting block comment.
+   * An unterminated comment stops before a selected line break or at EOF. */
+  TSBlockCommentResult (*scan_block_comment)(TSLexer *, uint32_t recovery_stops);
 };
 
 typedef enum {

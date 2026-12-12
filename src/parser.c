@@ -37616,7 +37616,7 @@ static const uint32_t ts_parse_actions[] = {
   [4865] = REDUCE_RECORD(sym_heredoc_body, 2, 0, 0),
 };
 
-#define LANGUAGE_VERSION 0x5742000e
+#define LANGUAGE_VERSION 0x57420015
 enum ts_external_scanner_symbol_identifiers {
   ts_external_token_heredoc_start = 0,
   ts_external_token__heredoc_body_start = 1,
