@@ -1,4 +1,5 @@
 {
+  "exclude": ["examples/**"],
   "rules": {
     "testNcssPercent": "off"
   }

@@ -62,10 +62,13 @@ This fork maintains only full parsing, and keeps the parser small and fast. When
 
 Judge syntax against the latest stable version of each supported language or dialect. Where versions conflict, use that version’s interpretation. Syntax valid only in older versions may yield `ERROR` or `MISSING` nodes. Do not add version-specific rules solely to preserve an older interpretation.
 
-- Any input parses without crashing or hanging, in time linear in its size.
-- Valid input never yields an incorrect tree without `ERROR` or `MISSING` nodes.
-- Valid input in the files `script/parse-examples` parses yields a correct tree.
-- Other valid input yields a correct tree by default. Consider dropping support for syntax only when it is absent from `script/parse-examples` and a search of real-world projects finds at most a handful that use it. Tests, conformance suites, documentation, and deliberately unusual fixtures do not establish real-world use. In the PR, record the search and explain why the measured savings justify the loss of coverage.
+- Any input parses without crashing or failing to terminate.
+- These parsers serve open-source code, and the files `script/parse-examples` parses (the pinned files) stand for it. Every pinned file yields a correct tree in time linear in its size; the known-failure lists under `script/` name the pinned files that do not yet.
+- A change keeps correct the tree of every pinned file that the base branch parses correctly.
+- Apart from crashes and non-termination, a defect is in scope only when a pinned file or other real-world code published under an OSI-approved license reproduces it. For a defect that neither reproduces, do not change the parser, add a test, comment in a review, or file an issue.
+- Reports backed by open-source code are welcome, because they widen the pinned files. When you suspect a defect that no pinned file reproduces, as an author or as a reviewer, search open-source repositories for code that reproduces it. Report a defect found this way with that code's repository, commit, path, line, and license. Code written to exercise a parser or compiler (its tests and conformance suites), documentation, and deliberately unusual fixtures are not real-world code, for these rules or for dropping support. The PR that fixes a defect reported this way also adds the reproducing file to the pinned files, so that the known-failure lists cover it from then on.
+- In a review, raise an in-scope defect only when the reviewed change caused it, and file any other in-scope defect as a new issue.
+- Drop support for syntax only when no pinned file contains it and a search of real-world projects finds at most a handful that use it. In the PR, record the search and explain why the measured savings justify the loss of coverage.
 - Source that is valid only after expanding macros or another preprocessing step (e.g., a macro used as a loop head, a declaration, or an annotation) is not valid input under these rules. Add optional support for a common form when the improvement to parsing real-world code justifies the measured cost. List example files that fail because they need preprocessing in the known failures and explain them in the PR.
 - Invalid input need not yield `ERROR` or `MISSING` nodes. Do not add rules, conflicts, lexical states, or external-scanner state only to reject it, and remove existing ones that grow the Wasm or slow the parse.
 - Never add a test asserting that valid syntax yields `ERROR` or `MISSING` nodes, and delete existing ones.
