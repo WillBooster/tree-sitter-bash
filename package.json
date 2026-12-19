@@ -54,7 +54,7 @@
     "oxlint": "1.97.0",
     "oxlint-tsgolint": "7.0.2009",
     "playwright": "1.65.2",
-    "semantic-release": "26.0.1",
+    "semantic-release": "26.0.2",
     "vite": "8.4.1",
     "vitest": "5.1.2",
     "wrangler": "4.156.0"
