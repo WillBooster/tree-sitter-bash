@@ -118,7 +118,6 @@ examples/wild-corpus/illumos-gate/usr/src/tools/gk/cshrc.sh
 examples/wild-corpus/illumos-gate/usr/src/tools/gk/login.sh
 examples/wild-corpus/illumos-gate/usr/src/tools/scripts/bldenv.sh
 examples/wild-corpus/illumos-gate/usr/src/tools/scripts/nightly.sh
-examples/wild-corpus/liballocs/tools/debug-funcs.sh
 examples/wild-corpus/linux-4.8.7/scripts/ld-version.sh
 examples/wild-corpus/oil/test/gold.sh
 examples/wild-corpus/oil/test/runtime-errors.sh

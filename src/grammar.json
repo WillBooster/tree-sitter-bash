@@ -4553,7 +4553,7 @@
               "type": "NONKEYWORD_TOKEN",
               "content": {
                 "type": "PATTERN",
-                "value": "[0-9]+#"
+                "value": "0[xX]|[0-9]+#"
               }
             },
             {
