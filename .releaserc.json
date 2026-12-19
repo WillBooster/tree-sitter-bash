@@ -26,6 +26,7 @@
     [
       "@willbooster/wb/release-plugin",
       {
+        "crate": "willbooster-tree-sitter-bash",
         "pkgRoot": "."
       }
     ]
