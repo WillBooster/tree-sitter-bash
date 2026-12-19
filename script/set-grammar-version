@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -7,6 +7,11 @@ const match = /^(\d+)\.(\d+)\.(\d+)/.exec(version ?? '');
 if (!match) throw new Error('Usage: script/set-grammar-version <major.minor.patch>');
 
 const root = path.join(__dirname, '..');
+const manifestFile = path.join(root, 'Cargo.toml');
+const manifest = Bun.TOML.parse(fs.readFileSync(manifestFile, 'utf8'));
+manifest.package.version = version;
+fs.writeFileSync(manifestFile, Bun.TOML.stringify(manifest));
+
 const configFile = path.join(root, 'tree-sitter.json');
 const config = JSON.parse(fs.readFileSync(configFile, 'utf8'));
 config.metadata.version = version;

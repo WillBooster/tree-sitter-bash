@@ -1,5 +1,7 @@
 # @willbooster/tree-sitter-bash
 
+[![crates.io](https://img.shields.io/crates/v/willbooster-tree-sitter-bash.svg)](https://crates.io/crates/willbooster-tree-sitter-bash)
+[![Test Rust](https://github.com/WillBooster/tree-sitter-bash/actions/workflows/test-rust.yml/badge.svg)](https://github.com/WillBooster/tree-sitter-bash/actions/workflows/test-rust.yml)
 [![npm version](https://img.shields.io/npm/v/@willbooster/tree-sitter-bash.svg)](https://www.npmjs.com/package/@willbooster/tree-sitter-bash)
 [![license](https://img.shields.io/npm/l/@willbooster/tree-sitter-bash.svg)](https://www.npmjs.com/package/@willbooster/tree-sitter-bash)
 [![Test](https://github.com/WillBooster/tree-sitter-bash/actions/workflows/test.yml/badge.svg)](https://github.com/WillBooster/tree-sitter-bash/actions/workflows/test.yml)
@@ -26,13 +28,15 @@ recovery produces may change; such changes are released as new major versions.
 
 ## Usage
 
+### JavaScript
+
 The npm package ships `tree-sitter-bash.wasm`, which supports
-[@willbooster/web-tree-sitter](https://www.npmjs.com/package/@willbooster/web-tree-sitter) 33.4.0 through 33.x as a peer dependency. The package tests use 33.4.0.
+[@willbooster/web-tree-sitter](https://www.npmjs.com/package/@willbooster/web-tree-sitter) `^33.4.0 || ^34.0.0` as a peer dependency. The package tests use 34.1.0.
 The parser carries the ABI number of WillBooster/tree-sitter (`0x57420015`), so only that runtime loads it; the
 original tree-sitter runtime and WillBooster runtimes prior to 33.4.0 reject it:
 
 ```sh
-npm install @willbooster/tree-sitter-bash @willbooster/web-tree-sitter@^33.4.0
+npm install @willbooster/tree-sitter-bash @willbooster/web-tree-sitter@^34.1.0
 ```
 
 In Node.js and Bun, load the grammar from its path:
@@ -77,7 +81,7 @@ parser.setLanguage(await Language.load(bash));
 
 The package also ships the node types in `src/node-types.json`.
 
-Upgrade `@willbooster/web-tree-sitter` to 33.4.0 through 33.x when upgrading this package. Recovery trees
+Recovery trees
 for malformed scripts can differ across runtime versions, so review consumers that depend on the exact shape of
 `ERROR` nodes.
 
@@ -90,7 +94,27 @@ before the resulting command text is parsed. Continuations around deferred hered
 expansions, regexes, nested backquotes, and PID expansions split by a removed escape retain their existing parsing
 limitations.
 
+### Rust
+
+Use the [WillBooster runtime](https://crates.io/crates/willbooster-tree-sitter) with the
+[Bash crate](https://crates.io/crates/willbooster-tree-sitter-bash). Cargo builds the bundled parser and
+external scanner with a C11 compiler.
+
+```sh
+cargo add willbooster-tree-sitter@34.1.0 --rename tree-sitter
+cargo add willbooster-tree-sitter-bash --rename tree-sitter-bash
+```
+
+```rust
+let mut parser = tree_sitter::Parser::new();
+parser.set_language(&tree_sitter_bash::LANGUAGE.into()).unwrap();
+let tree = parser.parse("cat <<EOF\n$USER\nEOF\n").unwrap();
+assert!(!tree.root_node().has_error());
+```
+
 ## Development
+
+Run `cargo test --locked` to check the Rust binding and its example.
 
 ```sh
 mise install
