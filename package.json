@@ -53,11 +53,11 @@
     "lefthook": "2.3.2",
     "oxlint": "1.97.0",
     "oxlint-tsgolint": "7.0.2009",
-    "playwright": "1.65.2",
+    "playwright": "1.66.0",
     "semantic-release": "26.0.2",
     "vite": "8.4.1",
     "vitest": "5.1.2",
-    "wrangler": "4.156.0"
+    "wrangler": "4.173.1"
   },
   "peerDependencies": {
     "@willbooster/web-tree-sitter": "^33.4.0"
