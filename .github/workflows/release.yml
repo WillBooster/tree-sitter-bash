@@ -4,8 +4,8 @@ name: Release
     branches:
       - main
   # Runs are dispatched here to complete a release that a failed run left pending. The dispatches target this file,
-  # and npm trusted publishing identifies the publisher by this caller workflow's file name, so the release job must
-  # stay in .github/workflows/release.yml.
+  # and crates.io and npm trusted publishing identify the publisher by this caller workflow's file name, so the release
+  # job must stay in .github/workflows/release.yml.
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}

@@ -7,9 +7,15 @@
       // @willbooster/web-tree-sitter, so a runtime update needs a regenerated parser and usually a release whose type
       // matches the runtime's change. Renovate's automerge would squash such a fixed branch under its own `chore(deps)`
       // message, which semantic-release does not release.
-      "matchPackageNames": ["@willbooster/web-tree-sitter"],
+      "matchPackageNames": ["@willbooster/web-tree-sitter", "willbooster-tree-sitter"],
       "groupName": "tree-sitter",
       "automerge": false,
+    },
+    {
+      // Keep the npm runtime eligible at the same time as the Rust dependency.
+      "matchDatasources": ["npm"],
+      "matchPackageNames": ["@willbooster/web-tree-sitter"],
+      "minimumReleaseAge": "7 days",
     },
   ],
 }
