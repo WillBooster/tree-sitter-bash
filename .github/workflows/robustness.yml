@@ -11,11 +11,6 @@ concurrency:
 permissions:
   contents: read
 jobs:
-  # Runs the parser under libFuzzer with AddressSanitizer and UndefinedBehaviorSanitizer, seeded with the
-  # input of each corpus case. A grammar change alters which tokens the scanner is asked for, so it runs
-  # on every change, not only on scanner changes. The parser runs on WillBooster/tree-sitter at the
-  # @willbooster/web-tree-sitter version in package.json, the runtime the Wasm tests use: the error recovery of
-  # upstream's runtime never ends on some inputs.
   fuzz:
     runs-on: ubuntu-latest
     steps:
