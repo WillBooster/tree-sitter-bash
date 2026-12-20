@@ -1,11 +1,10 @@
-#!/usr/bin/env bash
-
-# Prints the version of the WillBooster/tree-sitter runtime that package.json pins as @willbooster/web-tree-sitter,
-# which the Wasm tests use and on which the fuzz job and script/tree-sitter run.
-
-set -euo pipefail
-
-cd "$(dirname "$0")/.."
-
-version=$(jq -r '.devDependencies["@willbooster/web-tree-sitter"] // empty' package.json)
-echo "${version:?package.json pins no @willbooster/web-tree-sitter}"
+#!/usr/bin/env bun
+const lock = Bun.TOML.parse(await Bun.file(import.meta.dir + '/../Cargo.lock').text());
+const runtimes = lock.package.filter(({ name }) => name === 'willbooster-tree-sitter');
+if (runtimes.length !== 1) throw new Error('Cargo.lock must lock exactly one willbooster-tree-sitter');
+const version = runtimes[0].version;
+const pkg = await Bun.file(import.meta.dir + '/../package.json').json();
+if (pkg.devDependencies['@willbooster/web-tree-sitter'] !== version) {
+  throw new Error('The Web and Rust runtime versions must match');
+}
+console.log(version);
