@@ -24,4 +24,4 @@ tree-sitter-language = "0.1"
 cc = "1.2"
 
 [dev-dependencies]
-tree-sitter = { package = "willbooster-tree-sitter", version = "=36.0.3" }
+tree-sitter = { package = "willbooster-tree-sitter", version = "=38.0.0" }

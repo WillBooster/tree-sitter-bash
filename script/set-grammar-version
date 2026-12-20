@@ -1,23 +1,22 @@
 #!/usr/bin/env bun
-const fs = require('node:fs');
-const path = require('node:path');
+import assert from 'node:assert/strict';
+import { parseTOML } from 'toml-eslint-parser';
 
 const version = process.argv[2];
-const match = /^(\d+)\.(\d+)\.(\d+)/.exec(version ?? '');
-if (!match) throw new Error('Usage: script/set-grammar-version <major.minor.patch>');
+assert(/^\d+\.\d+\.\d+$/.test(version), 'Usage: script/set-grammar-version <major.minor.patch>');
 
-const root = path.join(__dirname, '..');
-const manifestFile = path.join(root, 'Cargo.toml');
-const manifest = Bun.TOML.parse(fs.readFileSync(manifestFile, 'utf8'));
-manifest.package.version = version;
-fs.writeFileSync(manifestFile, Bun.TOML.stringify(manifest));
+const manifestFile = Bun.file(new URL('../Cargo.toml', import.meta.url));
+const manifest = await manifestFile.text();
+const table = parseTOML(manifest).body[0].body.find(({ resolvedKey }) => resolvedKey?.join('.') === 'package');
+const field = table?.body.find(({ key }) => key.keys.length === 1 && key.keys[0].name === 'version');
+assert(field, 'Cargo.toml has no package version');
+const [start, end] = field.value.range;
+await Bun.write(manifestFile, manifest.slice(0, start) + JSON.stringify(version) + manifest.slice(end));
 
-const configFile = path.join(root, 'tree-sitter.json');
-const config = JSON.parse(fs.readFileSync(configFile, 'utf8'));
-config.metadata.version = version;
-fs.writeFileSync(configFile, `${JSON.stringify(config, null, 2)}\n`);
-
-const packageFile = path.join(root, 'package.json');
-const pkg = JSON.parse(fs.readFileSync(packageFile, 'utf8'));
-pkg.version = version;
-fs.writeFileSync(packageFile, `${JSON.stringify(pkg, null, 2)}\n`);
+for (const name of ['tree-sitter.json', 'package.json']) {
+  const file = Bun.file(new URL('../' + name, import.meta.url));
+  const config = await file.json();
+  const target = name === 'tree-sitter.json' ? config.metadata : config;
+  target.version = version;
+  await Bun.write(file, JSON.stringify(config, null, 2) + '\n');
+}
