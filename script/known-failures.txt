@@ -7,7 +7,6 @@ examples/bash/tests/parser.tests
 examples/bash/tests/posixexp.tests
 examples/bash/tests/posixexp2.tests
 examples/bash/tests/quotearray.tests
-examples/wild-corpus/esoteric/make-a-lisp-bash/core.sh
 examples/wild-corpus/esoteric/shasm/shasm.sh
 examples/wild-corpus/freebsd-11.1/crypto/openssl/util/bat.sh
 examples/wild-corpus/freebsd-11.1/tools/tools/shlib-compat/test/regress.sh

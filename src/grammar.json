@@ -1082,8 +1082,17 @@
         {
           "type": "REPEAT",
           "content": {
-            "type": "SYMBOL",
-            "name": "_argument"
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "SYMBOL",
+                "name": "_argument"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "_keyed_array_element"
+              }
+            ]
           }
         },
         {
@@ -1094,6 +1103,66 @@
           }
         }
       ]
+    },
+    "_keyed_array_element": {
+      "type": "CHOICE",
+      "members": [
+        {
+          "type": "ALIAS",
+          "content": {
+            "type": "SYMBOL",
+            "name": "_array_key"
+          },
+          "named": true,
+          "value": "word"
+        },
+        {
+          "type": "ALIAS",
+          "content": {
+            "type": "SYMBOL",
+            "name": "_keyed_array_concatenation"
+          },
+          "named": true,
+          "value": "concatenation"
+        }
+      ]
+    },
+    "_keyed_array_concatenation": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "ALIAS",
+          "content": {
+            "type": "SYMBOL",
+            "name": "_array_key"
+          },
+          "named": true,
+          "value": "word"
+        },
+        {
+          "type": "REPEAT1",
+          "content": {
+            "type": "SEQ",
+            "members": [
+              {
+                "type": "SYMBOL",
+                "name": "_concat"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "_word_part"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "_array_key": {
+      "type": "TOKEN",
+      "content": {
+        "type": "PATTERN",
+        "value": "\\[[^\\[\\]\\n\"'`$\\\\]*\\]\\+?="
+      }
     },
     "_redirect": {
       "type": "CHOICE",

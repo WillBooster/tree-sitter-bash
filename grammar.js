@@ -358,7 +358,24 @@ module.exports = grammar({
         $.process_substitution
       ),
 
-    array: ($) => seq(token.nonkeyword(token.immediate('(')), repeat($._argument), token.nonkeyword(')')),
+    array: ($) =>
+      seq(
+        token.nonkeyword(token.immediate('(')),
+        repeat(choice($._argument, $._keyed_array_element)),
+        token.nonkeyword(')')
+      ),
+
+    // In a compound assignment bash reads a leading `[…]` up to its `]` even across metacharacters
+    // (`([<]=lt [a b]=1)`). An element whose key holds none stays one `word`, which is longer than this
+    // token, and a key holding quotes or expansions keeps their nodes, so the token excludes them. It
+    // also excludes `[`, so that an unclosed key is scanned at most once per `[`.
+    _keyed_array_element: ($) =>
+      choice(alias($._array_key, $.word), alias($._keyed_array_concatenation, $.concatenation)),
+
+    _keyed_array_concatenation: ($) => seq(alias($._array_key, $.word), repeat1(seq(sym('_concat'), $._word_part))),
+
+    // oxlint-disable-next-line no-useless-escape -- Tree-sitter's regex parser requires the escaped opening bracket.
+    _array_key: () => token(/\[[^\[\]\n"'`$\\]*\]\+?=/),
 
     _redirect: ($) => choice($.file_redirect, $.heredoc_redirect, $.herestring_redirect),
 
