@@ -966,7 +966,10 @@ module.exports = grammar({
     number: ($) =>
       choice(
         token.nonkeyword(/(0[xX][0-9a-fA-F]+|[0-9]+#[0-9a-zA-Z@_]+|[0-9]+)/),
-        seq(token.nonkeyword(/0[xX]|[0-9]+#/), choice($.simple_expansion, $.expansion))
+        seq(
+          token.nonkeyword(/0[xX]|[0-9]+#/),
+          choice($.simple_expansion, $.expansion, $.command_substitution, $.arithmetic_expansion, $.string)
+        )
       ),
 
     _arithmetic_variable: () => /[A-Za-z_][A-Za-z0-9_]*/,

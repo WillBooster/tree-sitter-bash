@@ -4575,6 +4575,18 @@
                 {
                   "type": "SYMBOL",
                   "name": "expansion"
+                },
+                {
+                  "type": "SYMBOL",
+                  "name": "command_substitution"
+                },
+                {
+                  "type": "SYMBOL",
+                  "name": "arithmetic_expansion"
+                },
+                {
+                  "type": "SYMBOL",
+                  "name": "string"
                 }
               ]
             }

@@ -1731,6 +1731,7 @@ echo $(( 1$(echo 2) ))
 (( n = ${sign}10#${digits} + 1 ))
 (( item${i}_count += $[a]$b ))
 (( total = $name[i] * ${pre}x[j] ))
+(( m = 10#$(date +%m) + 10#"${f%%_*}" ))
 
 ---
 
@@ -1758,7 +1759,13 @@ echo $(( 1$(echo 2) ))
       left: (variable_name)
       right: (binary_expression
         left: (concatenation (simple_expansion (variable_name)) index: (variable_name))
-        right: (concatenation (expansion parameter: (variable_name)) (variable_name) index: (variable_name))))))
+        right: (concatenation (expansion parameter: (variable_name)) (variable_name) index: (variable_name)))))
+  (arithmetic_command
+    (binary_expression
+      left: (variable_name)
+      right: (binary_expression
+        left: (number (command_substitution (command name: (command_name (word)) argument: (word))))
+        right: (number (string (expansion parameter: (variable_name) operator: (operator) argument: (word))))))))
 
 ============================
 Parameterless expansion syntax retains command substitutions

@@ -2210,11 +2210,23 @@
       "required": false,
       "types": [
         {
+          "type": "arithmetic_expansion",
+          "named": true
+        },
+        {
+          "type": "command_substitution",
+          "named": true
+        },
+        {
           "type": "expansion",
           "named": true
         },
         {
           "type": "simple_expansion",
+          "named": true
+        },
+        {
+          "type": "string",
           "named": true
         }
       ]
