@@ -307,18 +307,7 @@ module.exports = grammar({
     // A value is not at the start of a word, so a leading `#` is literal (`color=#fff`).
     _hash_value: ($) => choice(alias($._hash_word, $.word), alias($._hash_concatenation, $.concatenation)),
 
-    _hash_concatenation: ($) =>
-      prec.right(
-        seq(
-          alias($._hash_word, $.word),
-          repeat1(
-            seq(
-              sym('_concat'),
-              choice($._word_part, alias($._hash_word, $.word), alias($._negated_extglob_pattern, $.extglob_pattern))
-            )
-          )
-        )
-      ),
+    _hash_concatenation: ($) => prec.right(seq(alias($._hash_word, $.word), concatenationTail($))),
 
     subscript: ($) =>
       seq(
@@ -358,7 +347,26 @@ module.exports = grammar({
         $.process_substitution
       ),
 
-    array: ($) => seq(token.nonkeyword(token.immediate('(')), repeat($._argument), token.nonkeyword(')')),
+    array: ($) =>
+      seq(
+        token.nonkeyword(token.immediate('(')),
+        repeat(choice($._argument, $._keyed_array_element)),
+        token.nonkeyword(')')
+      ),
+
+    // In a compound assignment bash reads a leading `[…]` up to its `]` even across metacharacters
+    // (`([<]=lt [a b]=1)`). Where the word token runs past `=` into the value (`[k]=v`), it is longer
+    // and wins; where it ties with this token, the element takes this path, which yields the same
+    // `concatenation` for a quoted value (`[k]="v"`) and the same `word` for an empty one (`[k]=`). A
+    // key holding quotes or expansions keeps their nodes, so the token excludes them. It also excludes
+    // `[`, so that an unclosed key is scanned at most once per `[`.
+    _keyed_array_element: ($) =>
+      choice(alias($._array_key, $.word), alias($._keyed_array_concatenation, $.concatenation)),
+
+    _keyed_array_concatenation: ($) => seq(alias($._array_key, $.word), concatenationTail($)),
+
+    // oxlint-disable-next-line no-useless-escape -- Tree-sitter's regex parser requires the escaped opening bracket.
+    _array_key: () => token(/\[[^\[\]\n"'`$\\]*\]\+?=/),
 
     _redirect: ($) => choice($.file_redirect, $.heredoc_redirect, $.herestring_redirect),
 
@@ -620,12 +628,7 @@ module.exports = grammar({
       prec.right(
         seq(
           choice(alias($._negated_extglob_pattern, $.extglob_pattern), alias($._negated_extglob_word, $.word)),
-          repeat1(
-            seq(
-              sym('_concat'),
-              choice($._word_part, alias($._hash_word, $.word), alias($._negated_extglob_pattern, $.extglob_pattern))
-            )
-          )
+          concatenationTail($)
         )
       ),
 
@@ -637,18 +640,7 @@ module.exports = grammar({
         )
       ),
 
-    concatenation: ($) =>
-      prec.right(
-        seq(
-          $._word_part,
-          repeat1(
-            seq(
-              sym('_concat'),
-              choice($._word_part, alias($._hash_word, $.word), alias($._negated_extglob_pattern, $.extglob_pattern))
-            )
-          )
-        )
-      ),
+    concatenation: ($) => prec.right(seq($._word_part, concatenationTail($))),
 
     _word_part: ($) =>
       choice(
@@ -1098,6 +1090,21 @@ module.exports = grammar({
     comment: () => choice(token(prec(-10, /#.*/)), sym('_joined_comment'), sym('_backtick_comment')),
   },
 });
+
+/**
+ * The parts that follow the first part of a word, each joined to the previous one; a `#` there is
+ * literal.
+ *
+ * @param {any} $
+ */
+function concatenationTail($) {
+  return repeat1(
+    seq(
+      sym('_concat'),
+      choice($._word_part, alias($._hash_word, $.word), alias($._negated_extglob_pattern, $.extglob_pattern))
+    )
+  );
+}
 
 /**
  * A regular expression matching any single character except the given ones.
