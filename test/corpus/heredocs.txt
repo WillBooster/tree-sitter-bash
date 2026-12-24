@@ -1924,3 +1924,29 @@ echo after
     name: (command_name
       (word))
     argument: (word)))
+
+================================================================================
+Heredoc delimiter on the line after a line continuation
+================================================================================
+
+cat <<\
+    "END"
+a $b
+END
+echo after
+
+--------------------------------------------------------------------------------
+
+(program
+  (command
+    name: (command_name
+      (word))
+    redirect: (heredoc_redirect
+      delimiter: (heredoc_start)))
+  (heredoc_body
+    (heredoc_content)
+    (heredoc_end))
+  (command
+    name: (command_name
+      (word))
+    argument: (word)))

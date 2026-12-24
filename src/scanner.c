@@ -1962,15 +1962,15 @@ static bool scan_heredoc_start(Scanner *scanner, TSLexer *lexer) {
     heredoc->delimiter_length = 0;
     heredoc->is_raw = false;
 
-    while (is_blank(lexer->lookahead)) {
-        skip(lexer);
-    }
-
     int32_t quote = 0;
     bool ansi_c = false;
     while (!at_eof(lexer)) {
         if (quote) {
             scan_quoted_heredoc_delimiter(scanner, lexer, &quote, ansi_c);
+        } else if (is_blank(lexer->lookahead) && scanner->heredoc_delimiters.size == offset && !heredoc->is_raw) {
+            // Blanks before the word separate it from the operator, also after a line continuation
+            // (`<<\<newline>  EOF`).
+            skip(lexer);
         } else if (!scan_unquoted_heredoc_delimiter(scanner, lexer, heredoc, &quote, &ansi_c)) {
             break;
         }
