@@ -1149,8 +1149,31 @@
                 "name": "_concat"
               },
               {
-                "type": "SYMBOL",
-                "name": "_word_part"
+                "type": "CHOICE",
+                "members": [
+                  {
+                    "type": "SYMBOL",
+                    "name": "_word_part"
+                  },
+                  {
+                    "type": "ALIAS",
+                    "content": {
+                      "type": "SYMBOL",
+                      "name": "_hash_word"
+                    },
+                    "named": true,
+                    "value": "word"
+                  },
+                  {
+                    "type": "ALIAS",
+                    "content": {
+                      "type": "SYMBOL",
+                      "name": "_negated_extglob_pattern"
+                    },
+                    "named": true,
+                    "value": "extglob_pattern"
+                  }
+                ]
               }
             ]
           }

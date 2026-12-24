@@ -307,18 +307,7 @@ module.exports = grammar({
     // A value is not at the start of a word, so a leading `#` is literal (`color=#fff`).
     _hash_value: ($) => choice(alias($._hash_word, $.word), alias($._hash_concatenation, $.concatenation)),
 
-    _hash_concatenation: ($) =>
-      prec.right(
-        seq(
-          alias($._hash_word, $.word),
-          repeat1(
-            seq(
-              sym('_concat'),
-              choice($._word_part, alias($._hash_word, $.word), alias($._negated_extglob_pattern, $.extglob_pattern))
-            )
-          )
-        )
-      ),
+    _hash_concatenation: ($) => prec.right(seq(alias($._hash_word, $.word), concatenationTail($))),
 
     subscript: ($) =>
       seq(
@@ -374,7 +363,7 @@ module.exports = grammar({
     _keyed_array_element: ($) =>
       choice(alias($._array_key, $.word), alias($._keyed_array_concatenation, $.concatenation)),
 
-    _keyed_array_concatenation: ($) => seq(alias($._array_key, $.word), repeat1(seq(sym('_concat'), $._word_part))),
+    _keyed_array_concatenation: ($) => seq(alias($._array_key, $.word), concatenationTail($)),
 
     // oxlint-disable-next-line no-useless-escape -- Tree-sitter's regex parser requires the escaped opening bracket.
     _array_key: () => token(/\[[^\[\]\n"'`$\\]*\]\+?=/),
@@ -639,12 +628,7 @@ module.exports = grammar({
       prec.right(
         seq(
           choice(alias($._negated_extglob_pattern, $.extglob_pattern), alias($._negated_extglob_word, $.word)),
-          repeat1(
-            seq(
-              sym('_concat'),
-              choice($._word_part, alias($._hash_word, $.word), alias($._negated_extglob_pattern, $.extglob_pattern))
-            )
-          )
+          concatenationTail($)
         )
       ),
 
@@ -656,18 +640,7 @@ module.exports = grammar({
         )
       ),
 
-    concatenation: ($) =>
-      prec.right(
-        seq(
-          $._word_part,
-          repeat1(
-            seq(
-              sym('_concat'),
-              choice($._word_part, alias($._hash_word, $.word), alias($._negated_extglob_pattern, $.extglob_pattern))
-            )
-          )
-        )
-      ),
+    concatenation: ($) => prec.right(seq($._word_part, concatenationTail($))),
 
     _word_part: ($) =>
       choice(
@@ -1117,6 +1090,21 @@ module.exports = grammar({
     comment: () => choice(token(prec(-10, /#.*/)), sym('_joined_comment'), sym('_backtick_comment')),
   },
 });
+
+/**
+ * The parts that follow the first part of a word, each joined to the previous one; a `#` there is
+ * literal.
+ *
+ * @param {any} $
+ */
+function concatenationTail($) {
+  return repeat1(
+    seq(
+      sym('_concat'),
+      choice($._word_part, alias($._hash_word, $.word), alias($._negated_extglob_pattern, $.extglob_pattern))
+    )
+  );
+}
 
 /**
  * A regular expression matching any single character except the given ones.

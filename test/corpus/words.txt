@@ -332,6 +332,7 @@ Array keys holding metacharacters
 ================================================================================
 
 declare -A ops=([<]=lt [>=]=ge [a b]="$c" [|]=)
+declare -A css=([light blue]=#add8e6 [docs]=${base}#anchor)
 
 --------------------------------------------------------------------------------
 
@@ -345,7 +346,15 @@ declare -A ops=([<]=lt [>=]=ge [a b]="$c" [|]=)
         (concatenation (word) (word))
         (concatenation (word) (word))
         (concatenation (word) (string (simple_expansion (variable_name))))
-        (word)))))
+        (word))))
+  (declaration_command
+    name: (command_name)
+    argument: (word)
+    argument: (variable_assignment
+      name: (variable_name)
+      value: (array
+        (concatenation (word) (word))
+        (concatenation (word) (expansion parameter: (variable_name)) (word))))))
 
 ================================================================================
 Bare dollars in parameter expansions
