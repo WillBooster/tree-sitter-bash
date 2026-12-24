@@ -1,4 +1,3 @@
-examples/bash/examples/shellmath/shellmath.sh
 examples/bash/tests/arith-for.tests
 examples/bash/tests/arith.tests
 examples/bash/tests/array.tests
@@ -8,8 +7,6 @@ examples/bash/tests/parser.tests
 examples/bash/tests/posixexp.tests
 examples/bash/tests/posixexp2.tests
 examples/bash/tests/quotearray.tests
-examples/wild-corpus/esoteric/CmdlineGL/share/examples/FlightSim.sh
-examples/wild-corpus/esoteric/CmdlineGL/share/examples/Robot.sh
 examples/wild-corpus/esoteric/make-a-lisp-bash/core.sh
 examples/wild-corpus/esoteric/shasm/shasm.sh
 examples/wild-corpus/freebsd-11.1/crypto/openssl/util/bat.sh
@@ -36,7 +33,6 @@ examples/wild-corpus/gnu/glibc-2.23/posix/tst-getconf.sh
 examples/wild-corpus/hg-other/eigen/bench/perf_monitoring/gemm/run.sh
 examples/wild-corpus/hg-other/pygments-main/tests/examplefiles/ltmain.sh
 examples/wild-corpus/illumos-gate/usr/src/cmd/allocate/disk_clean.sh
-examples/wild-corpus/illumos-gate/usr/src/cmd/avs/dscfg/dscfgadm.sh
 examples/wild-corpus/illumos-gate/usr/src/cmd/ipf/examples/mkfilters.sh
 examples/wild-corpus/illumos-gate/usr/src/cmd/tail/tests/sun_solaris_tail.sh
 examples/wild-corpus/illumos-gate/usr/src/cmd/tsol/misc/txzonemgr.sh

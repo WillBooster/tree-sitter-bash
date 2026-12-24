@@ -48,6 +48,7 @@ enum TokenType {
     TIMING_TERMINATOR,
     BACKQUOTE_ESCAPE,
     REDIRECT_DESTINATION_START,
+    ARITHMETIC_JOIN,
 };
 
 enum { COMMAND_CLOSER_PENDING = 1, ARITHMETIC_DISTANCE = 0x80, ARITHMETIC_DISTANCE_MASK = 0x7f };
@@ -2860,6 +2861,13 @@ static bool scan_backquoted_backslashes(Scanner *scanner, TSLexer *lexer, const 
     return run == TEXT_ENDS || continue_word(scanner, lexer, true, rewritten);
 }
 
+// Parts of an arithmetic operand join only when nothing separates them: in `$a $op $b` an expansion
+// supplies the operator.
+static bool starts_joined_arithmetic_part(const Scanner *scanner, int32_t c) {
+    return is_ascii_alpha(c) || is_ascii_digit(c) || c == '_' || c == '$' || c == '#' || c == '"' ||
+           (c == '`' && scanner->backtick_depth == 0);
+}
+
 static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
     bool error_recovery = valid_symbols[ERROR_RECOVERY];
     if (error_recovery) {
@@ -2896,6 +2904,11 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
             lexer->result_symbol = NEWLINE;
             return true;
         }
+    }
+
+    if (!error_recovery && valid_symbols[ARITHMETIC_JOIN] && starts_joined_arithmetic_part(scanner, first)) {
+        lexer->result_symbol = ARITHMETIC_JOIN;
+        return true;
     }
 
     // Counted before a heredoc body may start, so a newline right after `$(` is inside it.
