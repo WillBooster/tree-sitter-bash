@@ -367,10 +367,10 @@ module.exports = grammar({
 
     // In a compound assignment bash reads a leading `[…]` up to its `]` even across metacharacters
     // (`([<]=lt [a b]=1)`). Where the word token runs past `=` into the value (`[k]=v`), it is longer
-    // and wins; where it ties with this token (`[k]="v"`), the element takes this path and yields the
-    // same `concatenation` of the key word and the value. A key holding quotes or expansions keeps their
-    // nodes, so the token excludes them. It also excludes `[`, so that an unclosed key is scanned at
-    // most once per `[`.
+    // and wins; where it ties with this token, the element takes this path, which yields the same
+    // `concatenation` for a quoted value (`[k]="v"`) and the same `word` for an empty one (`[k]=`). A
+    // key holding quotes or expansions keeps their nodes, so the token excludes them. It also excludes
+    // `[`, so that an unclosed key is scanned at most once per `[`.
     _keyed_array_element: ($) =>
       choice(alias($._array_key, $.word), alias($._keyed_array_concatenation, $.concatenation)),
 
