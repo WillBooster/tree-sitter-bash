@@ -31,7 +31,6 @@ examples/wild-corpus/gnu/glibc-2.23/posix/globtest.sh
 examples/wild-corpus/gnu/glibc-2.23/posix/tst-getconf.sh
 examples/wild-corpus/hg-other/eigen/bench/perf_monitoring/gemm/run.sh
 examples/wild-corpus/hg-other/pygments-main/tests/examplefiles/ltmain.sh
-examples/wild-corpus/illumos-gate/usr/src/cmd/allocate/disk_clean.sh
 examples/wild-corpus/illumos-gate/usr/src/cmd/ipf/examples/mkfilters.sh
 examples/wild-corpus/illumos-gate/usr/src/cmd/tail/tests/sun_solaris_tail.sh
 examples/wild-corpus/illumos-gate/usr/src/cmd/tsol/misc/txzonemgr.sh

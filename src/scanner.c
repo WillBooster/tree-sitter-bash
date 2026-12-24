@@ -1971,6 +1971,10 @@ static bool scan_heredoc_start(Scanner *scanner, TSLexer *lexer) {
     while (!at_eof(lexer)) {
         if (quote) {
             scan_quoted_heredoc_delimiter(scanner, lexer, &quote, ansi_c);
+        } else if (is_blank(lexer->lookahead) && scanner->heredoc_delimiters.size == offset && !heredoc->is_raw) {
+            // Blanks after a line continuation that precedes the word (`<<\<newline>  EOF`) still
+            // separate the operator from it.
+            skip(lexer);
         } else if (!scan_unquoted_heredoc_delimiter(scanner, lexer, heredoc, &quote, &ansi_c)) {
             break;
         }
