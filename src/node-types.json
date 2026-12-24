@@ -16,6 +16,10 @@
         "named": true
       },
       {
+        "type": "concatenation",
+        "named": true
+      },
+      {
         "type": "expansion",
         "named": true
       },
@@ -927,7 +931,18 @@
   {
     "type": "concatenation",
     "named": true,
-    "fields": {},
+    "fields": {
+      "index": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "_arithmetic_expression",
+            "named": true
+          }
+        ]
+      }
+    },
     "children": {
       "multiple": true,
       "required": true,
@@ -953,6 +968,10 @@
           "named": true
         },
         {
+          "type": "number",
+          "named": true
+        },
+        {
           "type": "process_substitution",
           "named": true
         },
@@ -974,6 +993,10 @@
         },
         {
           "type": "translated_string",
+          "named": true
+        },
+        {
+          "type": "variable_name",
           "named": true
         },
         {

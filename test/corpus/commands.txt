@@ -1724,15 +1724,41 @@ render_defaults
       (word))))
 
 ============================
-Recovery around a concatenated arithmetic operand
+Arithmetic operands joined from expansions and literal text
 ============================
 
 echo $(( 1$(echo 2) ))
-printf '%s\n' complete
+(( n = ${sign}10#${digits} + 1 ))
+(( item${i}_count += $[a]$b ))
+(( total = $name[i] * ${pre}x[j] ))
 
 ---
 
-(program (command name: (command_name (word)) argument: (arithmetic_expansion (ERROR (number)) (command_substitution (command name: (command_name (word)) argument: (word))))) (command name: (command_name (word)) argument: (raw_string) argument: (word)))
+(program
+  (command
+    name: (command_name (word))
+    argument: (arithmetic_expansion
+      (concatenation
+        (number)
+        (command_substitution (command name: (command_name (word)) argument: (word))))))
+  (arithmetic_command
+    (binary_expression
+      left: (variable_name)
+      right: (binary_expression
+        left: (concatenation
+          (expansion parameter: (variable_name))
+          (number (expansion parameter: (variable_name))))
+        right: (number))))
+  (arithmetic_command
+    (binary_expression
+      left: (concatenation (variable_name) (expansion parameter: (variable_name)) (variable_name))
+      right: (concatenation (arithmetic_expansion (variable_name)) (simple_expansion (variable_name)))))
+  (arithmetic_command
+    (binary_expression
+      left: (variable_name)
+      right: (binary_expression
+        left: (concatenation (simple_expansion (variable_name)) index: (variable_name))
+        right: (concatenation (expansion parameter: (variable_name)) (variable_name) index: (variable_name))))))
 
 ============================
 Parameterless expansion syntax retains command substitutions

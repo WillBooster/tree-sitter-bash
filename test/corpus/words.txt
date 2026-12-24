@@ -2574,12 +2574,14 @@ printf '%s\n' done
 ---
 
 (program
+  (command (command_name (word)) (raw_string))
   (ERROR
-    (program
-      (command (command_name (word)) (raw_string) (ERROR (variable_name)) (word))
-      (comment)))
-  (command (command_name (word)) (word))
-  (ERROR (word) (word)))
+    (binary_expression
+      (concatenation (variable_name) (variable_name))
+      (comment)
+      (ERROR)
+      (concatenation (variable_name) (variable_name))))
+  (command (command_name (word)) (raw_string) (word)))
 
 =============================
 Special parameters retain arithmetic before a case pattern

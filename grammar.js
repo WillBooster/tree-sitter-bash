@@ -955,6 +955,7 @@ module.exports = grammar({
         $.command_substitution,
         $.arithmetic_expansion,
         $.string,
+        alias($._arithmetic_concatenation, $.concatenation),
         alias($._arithmetic_unary, sym('unary_expression')),
         alias($._arithmetic_postfix, sym('postfix_expression')),
         alias($._arithmetic_binary, sym('binary_expression')),
@@ -969,6 +970,23 @@ module.exports = grammar({
       ),
 
     _arithmetic_variable: () => /[A-Za-z_][A-Za-z0-9_]*/,
+
+    // Bash expands an arithmetic expression before evaluating it, so an operand may join expansions with
+    // literal text (`${sign}10#${digits}`, `name${i}_x`) or index an expanded name (`$name[i]`). Operands
+    // are never adjacent otherwise, so the parts need no immediate tokens.
+    _arithmetic_concatenation: ($) => {
+      const expansions = [$.simple_expansion, $.expansion, $.command_substitution, $.arithmetic_expansion];
+      const parts = [$.number, alias($._arithmetic_variable, sym('variable_name')), ...expansions];
+      const index = seq(
+        token.nonkeyword(token.immediate('[')),
+        field('index', $._arithmetic_expression),
+        token.nonkeyword(']')
+      );
+      return choice(
+        seq(choice(...parts), repeat1(choice(...parts)), optional(index)),
+        seq(choice(...expansions), index)
+      );
+    },
 
     _arithmetic_subscript: ($) =>
       seq(
