@@ -154,6 +154,7 @@ module.exports = grammar({
     sym('_timing_terminator'),
     sym('_backquote_escape'),
     sym('_redirect_destination_start'),
+    sym('_arithmetic_join'),
   ],
 
   // Bash removes the backslash before `$` (and before `"` where the backquotes are inside double quotes)
@@ -975,8 +976,8 @@ module.exports = grammar({
     _arithmetic_variable: () => /[A-Za-z_][A-Za-z0-9_]*/,
 
     // Bash expands an arithmetic expression before evaluating it, so an operand may join expansions with
-    // literal text (`${sign}10#${digits}`, `name${i}_x`) or index an expanded name (`$name[i]`). Operands
-    // are never adjacent otherwise, so the parts need no immediate tokens.
+    // literal text (`${sign}10#${digits}`, `name${i}_x`, `$base#ff`) or index an expanded name
+    // (`$name[i]`).
     _arithmetic_concatenation: ($) => {
       const expansions = [$.simple_expansion, $.expansion, $.command_substitution, $.arithmetic_expansion];
       const parts = [$.number, alias($._arithmetic_variable, sym('variable_name')), ...expansions];
@@ -986,10 +987,17 @@ module.exports = grammar({
         token.nonkeyword(']')
       );
       return choice(
-        seq(choice(...parts), repeat1(choice(...parts)), optional(index)),
+        seq(
+          choice(...parts),
+          repeat1(seq(sym('_arithmetic_join'), choice(...parts, alias($._arithmetic_radix, $.word)))),
+          optional(index)
+        ),
         seq(choice(...expansions), index)
       );
     },
+
+    // The `#` after an expanded base (`$base#ff`), which outranks the comment that `#` starts elsewhere.
+    _arithmetic_radix: () => token(/#[0-9A-Za-z@_]*/),
 
     _arithmetic_subscript: ($) =>
       seq(

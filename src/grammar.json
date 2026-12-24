@@ -4641,36 +4641,54 @@
             {
               "type": "REPEAT1",
               "content": {
-                "type": "CHOICE",
+                "type": "SEQ",
                 "members": [
                   {
                     "type": "SYMBOL",
-                    "name": "number"
+                    "name": "_arithmetic_join"
                   },
                   {
-                    "type": "ALIAS",
-                    "content": {
-                      "type": "SYMBOL",
-                      "name": "_arithmetic_variable"
-                    },
-                    "named": true,
-                    "value": "variable_name"
-                  },
-                  {
-                    "type": "SYMBOL",
-                    "name": "simple_expansion"
-                  },
-                  {
-                    "type": "SYMBOL",
-                    "name": "expansion"
-                  },
-                  {
-                    "type": "SYMBOL",
-                    "name": "command_substitution"
-                  },
-                  {
-                    "type": "SYMBOL",
-                    "name": "arithmetic_expansion"
+                    "type": "CHOICE",
+                    "members": [
+                      {
+                        "type": "SYMBOL",
+                        "name": "number"
+                      },
+                      {
+                        "type": "ALIAS",
+                        "content": {
+                          "type": "SYMBOL",
+                          "name": "_arithmetic_variable"
+                        },
+                        "named": true,
+                        "value": "variable_name"
+                      },
+                      {
+                        "type": "SYMBOL",
+                        "name": "simple_expansion"
+                      },
+                      {
+                        "type": "SYMBOL",
+                        "name": "expansion"
+                      },
+                      {
+                        "type": "SYMBOL",
+                        "name": "command_substitution"
+                      },
+                      {
+                        "type": "SYMBOL",
+                        "name": "arithmetic_expansion"
+                      },
+                      {
+                        "type": "ALIAS",
+                        "content": {
+                          "type": "SYMBOL",
+                          "name": "_arithmetic_radix"
+                        },
+                        "named": true,
+                        "value": "word"
+                      }
+                    ]
                   }
                 ]
               }
@@ -4772,6 +4790,13 @@
           ]
         }
       ]
+    },
+    "_arithmetic_radix": {
+      "type": "TOKEN",
+      "content": {
+        "type": "PATTERN",
+        "value": "#[0-9A-Za-z@_]*"
+      }
     },
     "_arithmetic_subscript": {
       "type": "SEQ",
@@ -5879,6 +5904,10 @@
     {
       "type": "SYMBOL",
       "name": "_redirect_destination_start"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_arithmetic_join"
     }
   ],
   "inline": [
