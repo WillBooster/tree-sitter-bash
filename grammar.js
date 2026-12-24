@@ -980,7 +980,7 @@ module.exports = grammar({
     // (`$name[i]`).
     _arithmetic_concatenation: ($) => {
       const expansions = [$.simple_expansion, $.expansion, $.command_substitution, $.arithmetic_expansion];
-      const parts = [$.number, alias($._arithmetic_variable, sym('variable_name')), ...expansions];
+      const parts = [$.number, alias($._arithmetic_variable, sym('variable_name')), $.string, ...expansions];
       const index = seq(
         token.nonkeyword(token.immediate('[')),
         field('index', $._arithmetic_expression),

@@ -2864,7 +2864,7 @@ static bool scan_backquoted_backslashes(Scanner *scanner, TSLexer *lexer, const 
 // Parts of an arithmetic operand join only when nothing separates them: in `$a $op $b` an expansion
 // supplies the operator.
 static bool starts_joined_arithmetic_part(const Scanner *scanner, int32_t c) {
-    return is_ascii_alpha(c) || is_ascii_digit(c) || c == '_' || c == '$' || c == '#' ||
+    return is_ascii_alpha(c) || is_ascii_digit(c) || c == '_' || c == '$' || c == '#' || c == '"' ||
            (c == '`' && scanner->backtick_depth == 0);
 }
 

@@ -1733,6 +1733,7 @@ echo $(( 1$(echo 2) ))
 (( total = $name[i] * ${pre}x[j] ))
 (( m = 10#$(date +%m) + 10#"${f%%_*}" ))
 (( d = $base#${digit} + $base#ff ))
+(( v = map[${id}_"x"] + map["$id"_y] ))
 
 ---
 
@@ -1772,7 +1773,17 @@ echo $(( 1$(echo 2) ))
       left: (variable_name)
       right: (binary_expression
         left: (concatenation (simple_expansion (variable_name)) (word) (expansion parameter: (variable_name)))
-        right: (concatenation (simple_expansion (variable_name)) (word))))))
+        right: (concatenation (simple_expansion (variable_name)) (word)))))
+  (arithmetic_command
+    (binary_expression
+      left: (variable_name)
+      right: (binary_expression
+        left: (subscript
+          name: (variable_name)
+          index: (concatenation (expansion parameter: (variable_name)) (variable_name) (string (string_content))))
+        right: (subscript
+          name: (variable_name)
+          index: (concatenation (string (simple_expansion (variable_name))) (variable_name)))))))
 
 ============================
 Parameterless expansion syntax retains command substitutions

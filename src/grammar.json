@@ -4622,6 +4622,10 @@
                 },
                 {
                   "type": "SYMBOL",
+                  "name": "string"
+                },
+                {
+                  "type": "SYMBOL",
                   "name": "simple_expansion"
                 },
                 {
@@ -4662,6 +4666,10 @@
                         },
                         "named": true,
                         "value": "variable_name"
+                      },
+                      {
+                        "type": "SYMBOL",
+                        "name": "string"
                       },
                       {
                         "type": "SYMBOL",
