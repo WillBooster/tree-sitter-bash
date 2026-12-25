@@ -148,7 +148,6 @@ module.exports = grammar({
     sym('__error_recovery'),
     sym('_command_substitution_start'),
     sym('_arithmetic_substitution_start'),
-    sym('_arithmetic_cache_reset'),
     sym('_timing_keyword'),
     sym('_timing_option'),
     sym('_timing_terminator'),
@@ -160,15 +159,7 @@ module.exports = grammar({
   // Bash removes the backslash before `$` (and before `"` where the backquotes are inside double quotes)
   // when it reads the text of backquotes, so the scanner returns that backslash on its own and what
   // follows it is parsed as an expansion or a quote.
-  extras: ($) => [
-    $.comment,
-    $.heredoc_body,
-    /[ \t\n]/,
-    /\\\n/,
-    sym('_line_continuation'),
-    sym('_arithmetic_cache_reset'),
-    sym('_backquote_escape'),
-  ],
+  extras: ($) => [$.comment, $.heredoc_body, /[ \t\n]/, /\\\n/, sym('_line_continuation'), sym('_backquote_escape')],
 
   supertypes: ($) => [$._statement, $._arithmetic_expression],
 
