@@ -42,8 +42,8 @@
     "verify-full": "bun wb verify --full"
   },
   "devDependencies": {
-    "@semantic-release/commit-analyzer": "13.0.1",
-    "@semantic-release/release-notes-generator": "14.1.1",
+    "@semantic-release/commit-analyzer": "14.0.0",
+    "@semantic-release/release-notes-generator": "15.0.1",
     "@tsconfig/bun": "1.0.12",
     "@types/bun": "1.4.5",
     "@vitest/browser-playwright": "5.1.2",
@@ -51,8 +51,8 @@
     "@willbooster/wb": "24.6.0",
     "@willbooster/web-tree-sitter": "54.0.0",
     "lefthook": "2.3.2",
-    "oxlint": "1.97.0",
-    "oxlint-tsgolint": "7.0.2009",
+    "oxlint": "1.98.0",
+    "oxlint-tsgolint": "7.1.2000",
     "playwright": "1.66.0",
     "semantic-release": "26.0.2",
     "toml-eslint-parser": "0.10.0",
