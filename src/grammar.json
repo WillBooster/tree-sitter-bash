@@ -371,6 +371,26 @@
             "type": "CHOICE",
             "members": [
               {
+                "type": "ALIAS",
+                "content": {
+                  "type": "NONKEYWORD_TOKEN",
+                  "content": {
+                    "type": "STRING",
+                    "value": "--"
+                  }
+                },
+                "named": true,
+                "value": "word"
+              },
+              {
+                "type": "BLANK"
+              }
+            ]
+          },
+          {
+            "type": "CHOICE",
+            "members": [
+              {
                 "type": "CHOICE",
                 "members": [
                   {
