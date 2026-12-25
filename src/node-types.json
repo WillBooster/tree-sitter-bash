@@ -2891,7 +2891,7 @@
       }
     },
     "children": {
-      "multiple": true,
+      "multiple": false,
       "required": false,
       "types": [
         {
@@ -2952,10 +2952,6 @@
         },
         {
           "type": "while_statement",
-          "named": true
-        },
-        {
-          "type": "word",
           "named": true
         }
       ]

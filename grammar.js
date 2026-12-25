@@ -139,13 +139,9 @@ module.exports = grammar({
     sym('_regex_start'),
     sym('_regex_concat'),
     sym('_backtick_comment'),
-    sym('_backtick_comment_boundary'),
     sym('__error_recovery'),
     sym('_command_substitution_start'),
     sym('_arithmetic_substitution_start'),
-    sym('_timing_keyword'),
-    sym('_timing_option'),
-    sym('_timing_terminator'),
     sym('_backquote_escape'),
     sym('_redirect_destination_start'),
     sym('_arithmetic_join'),
@@ -224,9 +220,8 @@ module.exports = grammar({
       prec.right(
         2,
         seq(
-          choice('time', alias(sym('_timing_keyword'), 'time')),
-          optional(field('option', alias(choice(token.nonkeyword('-p'), sym('_timing_option')), $.word))),
-          optional(alias(sym('_timing_terminator'), $.word)),
+          'time',
+          optional(field('option', alias(token.nonkeyword('-p'), $.word))),
           optional(choice($._command_statement, $.pipeline, $.negated_command))
         )
       ),
@@ -254,12 +249,7 @@ module.exports = grammar({
           seq(
             repeat($._command_prefix),
             field('name', $.command_name),
-            repeat(
-              seq(
-                optional(sym('_backtick_comment_boundary')),
-                choice(field('argument', $._argument), field('redirect', $._redirect))
-              )
-            )
+            repeat(choice(field('argument', $._argument), field('redirect', $._redirect)))
           ),
           repeat1($._command_prefix)
         )
@@ -267,19 +257,14 @@ module.exports = grammar({
 
     _command_prefix: ($) => choice(field('assignment', $.variable_assignment), field('redirect', $._redirect)),
 
-    command_name: ($) => seq(optional(sym('_backtick_comment_boundary')), $._word),
+    command_name: ($) => $._word,
 
     declaration_command: ($) =>
       prec.left(
         seq(
           repeat($._command_prefix),
           field('name', alias(choice('declare', 'typeset', 'export', 'readonly', 'local'), $.command_name)),
-          repeat(
-            seq(
-              optional(sym('_backtick_comment_boundary')),
-              choice(field('argument', choice($.variable_assignment, $._argument)), field('redirect', $._redirect))
-            )
-          )
+          repeat(choice(field('argument', choice($.variable_assignment, $._argument)), field('redirect', $._redirect)))
         )
       ),
 
@@ -515,7 +500,7 @@ module.exports = grammar({
         field('body', $.do_group)
       ),
 
-    do_group: ($) => seq(optional(sym('_backtick_comment_boundary')), 'do', optional($._terminated_statements), 'done'),
+    do_group: ($) => seq('do', optional($._terminated_statements), 'done'),
 
     for_statement: ($) =>
       seq(
@@ -524,15 +509,7 @@ module.exports = grammar({
         // Only a `do` body may follow the variable directly (`for i do …`); a newline may precede `in`.
         choice(
           seq(
-            optional(
-              seq(
-                optional(sym('_newline')),
-                optional(sym('_backtick_comment_boundary')),
-                'in',
-                repeat(seq(optional(sym('_backtick_comment_boundary')), field('value', $._argument))),
-                optional(sym('_backtick_comment_boundary'))
-              )
-            ),
+            optional(seq(optional(sym('_newline')), 'in', repeat(field('value', $._argument)))),
             $._sequential_separator,
             field('body', choice($.do_group, $.compound_statement))
           ),
@@ -560,7 +537,6 @@ module.exports = grammar({
       seq(
         'case',
         field('value', $._argument),
-        optional(sym('_backtick_comment_boundary')),
         'in',
         repeat($.case_item),
         optional(alias($._last_case_item, $.case_item)),
@@ -580,7 +556,6 @@ module.exports = grammar({
 
     _case_patterns: ($) =>
       seq(
-        optional(sym('_backtick_comment_boundary')),
         optional(token.nonkeyword('(')),
         field('pattern', $._argument),
         repeat(seq(token.nonkeyword('|'), field('pattern', $._argument))),
@@ -593,7 +568,6 @@ module.exports = grammar({
           seq('function', field('name', $.word), optional(seq(token.nonkeyword('('), token.nonkeyword(')')))),
           seq(field('name', $.word), token.nonkeyword('('), token.nonkeyword(')'))
         ),
-        optional(sym('_backtick_comment_boundary')),
         field('body', $._compound_command)
       ),
 
