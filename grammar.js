@@ -222,6 +222,7 @@ module.exports = grammar({
         seq(
           'time',
           optional(field('option', alias(token.nonkeyword('-p'), $.word))),
+          optional(alias(token.nonkeyword('--'), $.word)),
           optional(choice($._command_statement, $.pipeline, $.negated_command))
         )
       ),

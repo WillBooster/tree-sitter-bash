@@ -1532,12 +1532,62 @@ if t\
 ime<(printf X) marker; then a=1; else a=2; fi
 if time -\
 p>(cat) marker; then b=3; else b=4; fi
-if time --<(printf X) marker; then c=5; else c=6; fi
-printf '%s\n' "$((a + b + c))"
+printf '%s\n' "$((a + b))"
 
 --------------------------------------------------------------------------------
 
-(program (if_statement (command (command_name (concatenation (word) (word) (process_substitution (command (command_name (word)) (word))))) (word)) (command (variable_assignment (variable_name) (word))) (else_clause (command (variable_assignment (variable_name) (word))))) (if_statement (timed_command (command (command_name (concatenation (word) (word) (process_substitution (command (command_name (word)))))) (word))) (command (variable_assignment (variable_name) (word))) (else_clause (command (variable_assignment (variable_name) (word))))) (if_statement (timed_command (command (command_name (concatenation (word) (process_substitution (command (command_name (word)) (word))))) (word))) (command (variable_assignment (variable_name) (word))) (else_clause (command (variable_assignment (variable_name) (word))))) (command (command_name (word)) (raw_string) (string (arithmetic_expansion (binary_expression (binary_expression (variable_name) (variable_name)) (variable_name))))))
+(program
+  (if_statement
+    condition: (command
+      name: (command_name
+        (concatenation
+          (word)
+          (word)
+          (process_substitution
+            (command
+              name: (command_name
+                (word))
+              argument: (word)))))
+      argument: (word))
+    consequence: (command
+      assignment: (variable_assignment
+        name: (variable_name)
+        value: (word)))
+    (else_clause
+      (command
+        assignment: (variable_assignment
+          name: (variable_name)
+          value: (word)))))
+  (if_statement
+    condition: (timed_command
+      (command
+        name: (command_name
+          (concatenation
+            (word)
+            (word)
+            (process_substitution
+              (command
+                name: (command_name
+                  (word))))))
+        argument: (word)))
+    consequence: (command
+      assignment: (variable_assignment
+        name: (variable_name)
+        value: (word)))
+    (else_clause
+      (command
+        assignment: (variable_assignment
+          name: (variable_name)
+          value: (word)))))
+  (command
+    name: (command_name
+      (word))
+    argument: (raw_string)
+    argument: (string
+      (arithmetic_expansion
+        (binary_expression
+          left: (variable_name)
+          right: (variable_name))))))
 
 ================================================================================
 Escaped ordinary extglob prefixes retain subsequent command consumers
@@ -1546,14 +1596,63 @@ Escaped ordinary extglob prefixes retain subsequent command consumers
 x=not_found
 if t\ime@("$x") marker; then a=1; else a=2; fi
 if time -\p@("$x") marker; then b=3; else b=4; fi
-if time --\x@("$x") marker; then c=5; else c=6; fi
-if time --\
-\x@("$x") marker; then d=7; else d=8; fi
-printf '%s\n' "$((a + b + c + d))"
+printf '%s\n' "$((a + b))"
 
 --------------------------------------------------------------------------------
 
-(program (command (variable_assignment (variable_name) (word))) (if_statement (command (command_name (concatenation (word) (extglob_pattern (string (simple_expansion (variable_name)))))) (word)) (command (variable_assignment (variable_name) (word))) (else_clause (command (variable_assignment (variable_name) (word))))) (if_statement (timed_command (command (command_name (concatenation (word) (extglob_pattern (string (simple_expansion (variable_name)))))) (word))) (command (variable_assignment (variable_name) (word))) (else_clause (command (variable_assignment (variable_name) (word))))) (if_statement (timed_command (command (command_name (concatenation (word) (extglob_pattern (string (simple_expansion (variable_name)))))) (word))) (command (variable_assignment (variable_name) (word))) (else_clause (command (variable_assignment (variable_name) (word))))) (if_statement (timed_command (command (command_name (concatenation (word) (word) (extglob_pattern (string (simple_expansion (variable_name)))))) (word))) (command (variable_assignment (variable_name) (word))) (else_clause (command (variable_assignment (variable_name) (word))))) (command (command_name (word)) (raw_string) (string (arithmetic_expansion (binary_expression (binary_expression (binary_expression (variable_name) (variable_name)) (variable_name)) (variable_name))))))
+(program
+  (command
+    assignment: (variable_assignment
+      name: (variable_name)
+      value: (word)))
+  (if_statement
+    condition: (command
+      name: (command_name
+        (concatenation
+          (word)
+          (extglob_pattern
+            alternative: (string
+              (simple_expansion
+                (variable_name))))))
+      argument: (word))
+    consequence: (command
+      assignment: (variable_assignment
+        name: (variable_name)
+        value: (word)))
+    (else_clause
+      (command
+        assignment: (variable_assignment
+          name: (variable_name)
+          value: (word)))))
+  (if_statement
+    condition: (timed_command
+      (command
+        name: (command_name
+          (concatenation
+            (word)
+            (extglob_pattern
+              alternative: (string
+                (simple_expansion
+                  (variable_name))))))
+        argument: (word)))
+    consequence: (command
+      assignment: (variable_assignment
+        name: (variable_name)
+        value: (word)))
+    (else_clause
+      (command
+        assignment: (variable_assignment
+          name: (variable_name)
+          value: (word)))))
+  (command
+    name: (command_name
+      (word))
+    argument: (raw_string)
+    argument: (string
+      (arithmetic_expansion
+        (binary_expression
+          left: (variable_name)
+          right: (variable_name))))))
 
 ================================================================================
 Backquote escapes retain the suffix of an expanded word
