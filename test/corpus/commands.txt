@@ -2051,3 +2051,50 @@ x=`echo ${#x} ${x# #} ${a[ #b]} $# a#b`
           (simple_expansion
             (special_variable_name))
           (word))))))
+
+================================================================================
+Negation and timing without a command, repeated or mixed
+================================================================================
+
+!
+a
+! ! b | c
+if !; then d; fi
+time
+time time -p d
+! time ! e
+
+--------------------------------------------------------------------------------
+
+(program
+  (negated_command)
+  (command
+    name: (command_name
+      (word)))
+  (negated_command
+    (negated_command
+      (pipeline
+        (command
+          name: (command_name
+            (word)))
+        (command
+          name: (command_name
+            (word))))))
+  (if_statement
+    condition: (negated_command)
+    consequence: (command
+      name: (command_name
+        (word))))
+  (timed_command)
+  (timed_command
+    (timed_command
+      option: (word)
+      (command
+        name: (command_name
+          (word)))))
+  (negated_command
+    (timed_command
+      (negated_command
+        (command
+          name: (command_name
+            (word)))))))

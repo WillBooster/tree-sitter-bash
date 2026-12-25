@@ -226,8 +226,7 @@ module.exports = grammar({
 
     _pipeline_element: ($) => choice($._command_statement, $.coproc_command),
 
-    negated_command: ($) =>
-      prec.right(2, seq(token.nonkeyword('!'), choice($._command_statement, $.pipeline, $.timed_command))),
+    negated_command: ($) => prec.right(2, seq(token.nonkeyword('!'), optional($._prefixed_pipeline))),
 
     timed_command: ($) =>
       prec.right(
@@ -236,9 +235,11 @@ module.exports = grammar({
           'time',
           optional(field('option', alias(token.nonkeyword('-p'), $.word))),
           optional(alias(token.nonkeyword('--'), $.word)),
-          optional(choice($._command_statement, $.pipeline, $.negated_command))
+          optional($._prefixed_pipeline)
         )
       ),
+
+    _prefixed_pipeline: ($) => choice($._command_statement, $.pipeline, $.timed_command, $.negated_command),
 
     coproc_command: ($) =>
       prec.right(
