@@ -5830,10 +5830,6 @@
     },
     {
       "type": "SYMBOL",
-      "name": "_arithmetic_cache_reset"
-    },
-    {
-      "type": "SYMBOL",
       "name": "_backquote_escape"
     }
   ],
@@ -5988,10 +5984,6 @@
     {
       "type": "SYMBOL",
       "name": "_arithmetic_substitution_start"
-    },
-    {
-      "type": "SYMBOL",
-      "name": "_arithmetic_cache_reset"
     },
     {
       "type": "SYMBOL",
