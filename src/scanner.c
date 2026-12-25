@@ -1713,11 +1713,7 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
         return scan_backtick_comment(lexer);
     }
 
-<<<<<<< HEAD
-    // Each closer has its own marker, so a `]` or `}` argument inside `$( )` does not end it.
-=======
     // Only the innermost open substitution can end, so a `]` or `}` argument inside `$( )` ends nothing.
->>>>>>> origin/main
     if (valid_symbols[SUBSTITUTION_END] && scanner->closers.size > 0 &&
         lexer->lookahead == substitution_closer(*array_back(&scanner->closers))) {
         array_pop(&scanner->closers);
