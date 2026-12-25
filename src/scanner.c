@@ -1719,6 +1719,19 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
         return scan_backtick_comment(lexer);
     }
 
+    // A statement list ends here without a terminator.
+    if (valid_symbols[NEWLINE] &&
+        (at_eof(lexer) || lexer->lookahead == ')' || (lexer->lookahead == '`' && scanner->backtick_depth > 0))) {
+        lexer->result_symbol = NEWLINE;
+        return true;
+    }
+    if (valid_symbols[NEWLINE] && lexer->lookahead == ';') {
+        lexer->mark_end(lexer);
+        advance(lexer);
+        lexer->result_symbol = NEWLINE;
+        return lexer->lookahead == ';' || lexer->lookahead == '&';
+    }
+
     // Only the innermost open substitution or subshell can end, so a `]` or `}` argument inside `$( )` ends nothing.
     // The end at a `}` has a token of its own, because an argument may start with `}` (`${ echo }; }`).
     enum TokenType end = lexer->lookahead == '}' ? BRACE_SUBSTITUTION_END : SUBSTITUTION_END;
@@ -1733,8 +1746,7 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
 
     // Bash ends backquotes at the first unescaped backquote, even inside single quotes (`echo '`),
     // and then reports the unterminated quote when it runs the substitution. So a quote that the next
-    // backquote cuts short closes the substitution there when it may close, and otherwise is skipped
-    // up to the backquote, which then cannot be parsed; the quote never hides the text after it.
+    // backquote cuts short is skipped up to the backquote and never hides the text after it.
     if (scanner->backtick_depth > 0 && lexer->lookahead == '\'') {
         advance(lexer);
         lexer->mark_end(lexer);
@@ -1749,9 +1761,6 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
         }
         if (lexer->lookahead != '`') {
             return false;
-        }
-        if (valid_symbols[BACKTICK_CLOSE]) {
-            return close_backtick(scanner, lexer);
         }
         lexer->mark_end(lexer);
         lexer->result_symbol = LINE_CONTINUATION;
