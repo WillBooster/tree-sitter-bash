@@ -274,8 +274,10 @@ module.exports = grammar({
         )
       ),
 
-    // `eval` and `let` take compound assignments as arguments (`eval a=(b c)`).
-    _compound_argument: ($) => seq(alias(sym('_extglob_prefix'), $.word), $.array),
+    // `eval` and `let` take compound assignments as arguments (`eval a=(b c)`), and the word goes on after the
+    // array (`let i=(i+1)%4`).
+    _compound_argument: ($) =>
+      prec.right(seq(alias(sym('_extglob_prefix'), $.word), $.array, optional(concatenationTail($)))),
 
     _command_prefix: ($) => choice(field('assignment', $.variable_assignment), field('redirect', $._redirect)),
 

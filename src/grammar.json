@@ -585,22 +585,73 @@
       }
     },
     "_compound_argument": {
-      "type": "SEQ",
-      "members": [
-        {
-          "type": "ALIAS",
-          "content": {
-            "type": "SYMBOL",
-            "name": "_extglob_prefix"
+      "type": "PREC_RIGHT",
+      "value": 0,
+      "content": {
+        "type": "SEQ",
+        "members": [
+          {
+            "type": "ALIAS",
+            "content": {
+              "type": "SYMBOL",
+              "name": "_extglob_prefix"
+            },
+            "named": true,
+            "value": "word"
           },
-          "named": true,
-          "value": "word"
-        },
-        {
-          "type": "SYMBOL",
-          "name": "array"
-        }
-      ]
+          {
+            "type": "SYMBOL",
+            "name": "array"
+          },
+          {
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "REPEAT1",
+                "content": {
+                  "type": "SEQ",
+                  "members": [
+                    {
+                      "type": "SYMBOL",
+                      "name": "_concat"
+                    },
+                    {
+                      "type": "CHOICE",
+                      "members": [
+                        {
+                          "type": "SYMBOL",
+                          "name": "_word_part"
+                        },
+                        {
+                          "type": "ALIAS",
+                          "content": {
+                            "type": "SYMBOL",
+                            "name": "_hash_word"
+                          },
+                          "named": true,
+                          "value": "word"
+                        },
+                        {
+                          "type": "ALIAS",
+                          "content": {
+                            "type": "SYMBOL",
+                            "name": "_negated_extglob_pattern"
+                          },
+                          "named": true,
+                          "value": "extglob_pattern"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "BLANK"
+              }
+            ]
+          }
+        ]
+      }
     },
     "_command_prefix": {
       "type": "CHOICE",
