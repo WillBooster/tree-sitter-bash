@@ -130,8 +130,6 @@ module.exports = grammar({
     sym('_newline'),
     sym('_substitution_start'),
     sym('_substitution_end'),
-    sym('_brace_substitution_end'),
-    sym('_bracket_substitution_end'),
     sym('_extglob_prefix'),
     sym('_line_continuation'),
     sym('_brace_substitution_start'),
@@ -473,20 +471,12 @@ module.exports = grammar({
 
     _test_parenthesized: ($) => seq(token.nonkeyword('('), $._test_expression, token.nonkeyword(')')),
 
-    if_statement: ($) =>
-      seq(
-        'if',
-        field('condition', $._terminated_statements),
-        'then',
-        optional(field('consequence', $._terminated_statements)),
-        repeat($.elif_clause),
-        optional($.else_clause),
-        'fi'
-      ),
+    if_statement: ($) => seq('if', $._condition_tail, repeat($.elif_clause), optional($.else_clause), 'fi'),
 
-    elif_clause: ($) =>
+    elif_clause: ($) => seq('elif', $._condition_tail),
+
+    _condition_tail: ($) =>
       seq(
-        'elif',
         field('condition', $._terminated_statements),
         'then',
         optional(field('consequence', $._terminated_statements))
@@ -640,14 +630,13 @@ module.exports = grammar({
           'operator',
           choice(token.nonkeyword('?('), token.nonkeyword('*('), token.nonkeyword('+('), token.nonkeyword('@('))
         ),
-        optional($._extglob_alternative),
-        repeat(seq(token.nonkeyword('|'), optional($._extglob_alternative))),
-        token.nonkeyword(')')
+        $._extglob_tail
       ),
 
-    _negated_extglob_pattern: ($) =>
+    _negated_extglob_pattern: ($) => seq(field('operator', token.nonkeyword('!(')), $._extglob_tail),
+
+    _extglob_tail: ($) =>
       seq(
-        field('operator', token.nonkeyword('!(')),
         optional($._extglob_alternative),
         repeat(seq(token.nonkeyword('|'), optional($._extglob_alternative))),
         token.nonkeyword(')')
@@ -660,22 +649,16 @@ module.exports = grammar({
     _hash_word: () =>
       token(prec(1, seq('#', repeat(choice(noneOf(...WORD_BREAKS), /\\[^\n]/, EXTGLOB_GROUP, EXTGLOB_NEGATION))))),
 
-    string: ($) =>
-      seq(
-        token.nonkeyword('"'),
-        repeat(
-          choice(sym('string_content'), $.simple_expansion, $.expansion, $.command_substitution, $.arithmetic_expansion)
-        ),
-        token.nonkeyword('"')
-      ),
+    string: ($) => seq(token.nonkeyword('"'), $._string_tail),
 
     raw_string: () => /'[^']*'/,
 
     ansi_c_string: () => /\$'([^'\\]|\\(.|\n))*'/,
 
-    translated_string: ($) =>
+    translated_string: ($) => seq(token.nonkeyword('$"'), $._string_tail),
+
+    _string_tail: ($) =>
       seq(
-        token.nonkeyword('$"'),
         repeat(
           choice(sym('string_content'), $.simple_expansion, $.expansion, $.command_substitution, $.arithmetic_expansion)
         ),
@@ -832,33 +815,22 @@ module.exports = grammar({
     // inside a substitution has its body read before the substitution ends.
     command_substitution: ($) =>
       choice(
-        seq(
-          sym('_command_substitution_start'),
-          token.nonkeyword('$('),
-          sym('_substitution_start'),
-          optional($._statements),
-          sym('_substitution_end'),
-          token.nonkeyword(')')
-        ),
+        seq(sym('_command_substitution_start'), token.nonkeyword('$('), $._substitution_tail),
         // bash 5.3 runs `${ list; }` and `${| list; }` in the current shell.
         seq(
           alias(token(/\$\{[ \t\n|]/), '${'),
           sym('_brace_substitution_start'),
           optional($._terminated_statements),
-          sym('_brace_substitution_end'),
+          sym('_substitution_end'),
           token.nonkeyword('}')
         ),
         seq(alias(sym('_backtick_open'), '`'), optional($._statements), alias(sym('_backtick_close'), '`'))
       ),
 
-    process_substitution: ($) =>
-      seq(
-        choice(token.nonkeyword('<('), token.nonkeyword('>(')),
-        sym('_substitution_start'),
-        optional($._statements),
-        sym('_substitution_end'),
-        token.nonkeyword(')')
-      ),
+    process_substitution: ($) => seq(choice(token.nonkeyword('<('), token.nonkeyword('>(')), $._substitution_tail),
+
+    _substitution_tail: ($) =>
+      seq(sym('_substitution_start'), optional($._statements), sym('_substitution_end'), token.nonkeyword(')')),
 
     // Arithmetic may span lines, and a heredoc body starts only after it, so it counts as nesting.
     arithmetic_expansion: ($) =>
@@ -874,7 +846,7 @@ module.exports = grammar({
           token.nonkeyword('$['),
           sym('_bracket_substitution_start'),
           optional($._arithmetic_expression),
-          sym('_bracket_substitution_end'),
+          sym('_substitution_end'),
           token.nonkeyword(']')
         )
       ),
