@@ -33,7 +33,6 @@ export function parse(script: string): Tree {
 // Each run of `c` writes its words to a file of its own in $C_LOG: appending to one file could
 // interleave concurrent runs, since printf may split its output at a newline.
 const Prelude = `c() { C_RUNS=$((C_RUNS + 1)); printf '%s\\x1f' "$@" > "$C_LOG/$BASHPID.$C_RUNS"; }
-trap wait EXIT
 `;
 
 export interface Invocation {
@@ -79,9 +78,8 @@ export class Oracle {
     if (syntax.status !== 0) return { kind: 'invalid', reason: syntax.stderr };
 
     fs.mkdirSync(logPath);
-    // `wait` covers jobs but not process substitutions, which may still be running `c`. Every process of the script
-    // inherits the last descriptor, which no generated redirection names, and `spawnSync` returns once all of them have
-    // closed it.
+    // Jobs and process substitutions may still run `c` after the script ends. Every process of the script inherits the
+    // last descriptor, which no generated redirection names, and `spawnSync` returns once all of them have closed it.
     const run = spawnSync(this.bash, ['--norc', '--noprofile', scriptPath], {
       cwd: this.directory,
       encoding: 'utf8',
