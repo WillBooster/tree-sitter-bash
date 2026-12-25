@@ -269,7 +269,7 @@ static inline void *_array__splice(void *self_contents, uint32_t *size, uint32_t
   uint32_t new_end = index + new_count;
   assert(old_end <= *size);
 
-  void *new_contents = _array__reserve(self_contents, capacity, element_size, new_size);
+  void *new_contents = _array__grow(self_contents, *size, capacity, new_count - old_count, element_size);
 
   char *contents = (char *)new_contents;
   if (*size > old_end) {
@@ -294,7 +294,7 @@ static inline void *_array__splice(void *self_contents, uint32_t *size, uint32_t
       );
     }
   }
-  *size += new_count - old_count;
+  *size = new_size;
 
   return new_contents;
 }
