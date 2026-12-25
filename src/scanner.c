@@ -24,8 +24,6 @@ enum TokenType {
     NEWLINE,
     SUBSTITUTION_START,
     SUBSTITUTION_END,
-    BRACE_SUBSTITUTION_END,
-    BRACKET_SUBSTITUTION_END,
     EXTGLOB_PREFIX,
     LINE_CONTINUATION,
     BRACE_SUBSTITUTION_START,
@@ -1713,17 +1711,12 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
     }
 
     // Each closer has its own marker, so a `]` or `}` argument inside `$( )` does not end it.
-    enum TokenType end = valid_symbols[SUBSTITUTION_END] && lexer->lookahead == ')'               ? SUBSTITUTION_END
-                         : valid_symbols[BRACE_SUBSTITUTION_END] && lexer->lookahead == '}'   ? BRACE_SUBSTITUTION_END
-                         : valid_symbols[BRACKET_SUBSTITUTION_END] && lexer->lookahead == ']' ? BRACKET_SUBSTITUTION_END
-                                                                                              : ERROR_RECOVERY;
-    if (end != ERROR_RECOVERY) {
-        if (scanner->closers.size > 0) {
-            array_pop(&scanner->closers);
-            scanner->regex_depth = array_pop(&scanner->closer_regex_depths);
-        }
+    if (valid_symbols[SUBSTITUTION_END] && scanner->closers.size > 0 &&
+        lexer->lookahead == substitution_closer(*array_back(&scanner->closers))) {
+        array_pop(&scanner->closers);
+        scanner->regex_depth = array_pop(&scanner->closer_regex_depths);
         discard_unstarted_heredocs(scanner);
-        lexer->result_symbol = end;
+        lexer->result_symbol = SUBSTITUTION_END;
         return true;
     }
 
