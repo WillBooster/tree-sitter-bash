@@ -186,10 +186,11 @@ function literalValue(node: Node): string | undefined {
       return node.text.slice(1, -1);
     }
     case 'string': {
-      const parts = new Set(['string_content', 'heredoc_body']);
-      if (node.namedChildren.some((child) => !parts.has(child.type))) return undefined;
-      return backquotedText(node, quotedText(node)).replaceAll(/\\([$`"\\\n])/gu, (_, next: string) =>
-        next === '\n' ? '' : next
+      const parts = node.namedChildren;
+      if (parts.some((child) => child.type !== 'string_content')) return undefined;
+      return backquotedText(node, parts.map((child) => child.text).join('')).replaceAll(
+        /\\([$`"\\\n])/gu,
+        (_, next: string) => (next === '\n' ? '' : next)
       );
     }
     case 'ansi_c_string': {
@@ -217,13 +218,6 @@ function backquotedText(node: Node, text: string): string {
     );
   }
   return result;
-}
-
-function quotedText(node: Node): string {
-  return node.namedChildren
-    .filter((child) => child.type === 'string_content')
-    .map((child) => child.text)
-    .join('');
 }
 
 function decodeAnsiC(text: string): string {
