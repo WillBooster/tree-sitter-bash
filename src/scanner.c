@@ -33,13 +33,9 @@ enum TokenType {
     REGEX_START,
     REGEX_CONCAT,
     BACKTICK_COMMENT,
-    BACKTICK_COMMENT_BOUNDARY,
     ERROR_RECOVERY,
     COMMAND_SUBSTITUTION_START,
     ARITHMETIC_SUBSTITUTION_START,
-    TIMING_KEYWORD,
-    TIMING_OPTION,
-    TIMING_TERMINATOR,
     BACKQUOTE_ESCAPE,
     REDIRECT_DESTINATION_START,
     ARITHMETIC_JOIN,
@@ -1205,81 +1201,6 @@ static bool scan_name_or_extglob_prefix(Scanner *scanner, TSLexer *lexer, const 
     return valid_symbols[EXTGLOB_PREFIX] && continue_extglob_prefix(scanner, lexer, true);
 }
 
-static bool scan_timing_word(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
-    bool keyword = lexer->lookahead == 't';
-    const char *word = keyword ? "time" : NULL;
-    enum TokenType symbol = TIMING_KEYWORD;
-    bool joined = false;
-    if (word == NULL) {
-        advance(lexer);
-        while (lexer->lookahead == '\\') {
-            advance(lexer);
-            if (lexer->lookahead != '\n') {
-                if (joined || at_eof(lexer)) return false;
-                advance(lexer);
-                return valid_symbols[EXTGLOB_PREFIX] && continue_extglob_prefix(scanner, lexer, true);
-            }
-            advance(lexer);
-            joined = true;
-        }
-        symbol = lexer->lookahead == 'p' ? TIMING_OPTION : TIMING_TERMINATOR;
-        word = symbol == TIMING_OPTION ? "p" : "-";
-    }
-    while (*word) {
-        if (lexer->lookahead == '\\') {
-            advance(lexer);
-            if (lexer->lookahead != '\n') {
-                if (joined || at_eof(lexer)) return false;
-                advance(lexer);
-                return valid_symbols[EXTGLOB_PREFIX] && continue_extglob_prefix(scanner, lexer, true);
-            }
-            advance(lexer);
-            joined = true;
-        } else if (lexer->lookahead == *word) {
-            advance(lexer);
-            word++;
-        } else {
-            break;
-        }
-    }
-    if (!joined && symbol != TIMING_TERMINATOR) {
-        return keyword && valid_symbols[VARIABLE_NAME]
-                   ? scan_name_or_extglob_prefix(scanner, lexer, valid_symbols)
-                   : valid_symbols[EXTGLOB_PREFIX] && continue_extglob_prefix(scanner, lexer, true);
-    }
-    lexer->mark_end(lexer);
-    while (lexer->lookahead == '\\') {
-        advance(lexer);
-        if (lexer->lookahead != '\n') {
-            if (joined || at_eof(lexer)) return false;
-            advance(lexer);
-            return valid_symbols[EXTGLOB_PREFIX] && continue_extglob_prefix(scanner, lexer, true);
-        }
-        advance(lexer);
-        joined = true;
-    }
-    if (!*word && valid_symbols[symbol] &&
-        (at_eof(lexer) || is_separator(lexer->lookahead) || is_metacharacter(lexer->lookahead) ||
-         (lexer->lookahead == '`' && scanner->backtick_depth > 0))) {
-        if (lexer->lookahead == '<' || lexer->lookahead == '>') {
-            advance(lexer);
-            bool escaped = false;
-            while (lexer->lookahead == '\\') {
-                advance(lexer);
-                if (lexer->lookahead != '\n') {
-                    escaped = true;
-                    break;
-                }
-                advance(lexer);
-            }
-            if (!escaped && lexer->lookahead == '(') return false;
-        }
-        lexer->result_symbol = symbol;
-        return true;
-    }
-    return !joined && valid_symbols[EXTGLOB_PREFIX] && continue_extglob_prefix(scanner, lexer, true);
-}
-
 static bool is_closing_reserved_word(const char word[4]);
 
 // Marks the current position and reports whether a reserved word that ends or continues a compound
@@ -1785,8 +1706,11 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
     }
 
     bool in_word = valid_symbols[BARE_DOLLAR] && !valid_symbols[VARIABLE_NAME];
-    if (!error_recovery && scanner->backtick_depth > 0 && valid_symbols[BACKTICK_COMMENT] &&
-        (valid_symbols[BACKTICK_COMMENT_BOUNDARY] || valid_symbols[BACKTICK_CLOSE]) && lexer->lookahead == '#' &&
+    // None of these is valid inside `${ }` or a subscript, where `#` does not start a comment.
+    bool before_word_or_end = valid_symbols[BACKTICK_CLOSE] || valid_symbols[NEWLINE] ||
+                              valid_symbols[FILE_DESCRIPTOR] || valid_symbols[EXTGLOB_PREFIX];
+    if (!error_recovery && scanner->backtick_depth > 0 && valid_symbols[BACKTICK_COMMENT] && before_word_or_end &&
+        lexer->lookahead == '#' &&
         (is_blank(first) || !in_word || (after_line_break && lexer->get_column(lexer) == 0))) {
         return scan_backtick_comment(lexer);
     }
@@ -1857,12 +1781,6 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
     // assignment to their own check; digits are read once as a descriptor or a word prefix.
     if (valid_symbols[FILE_DESCRIPTOR] && (lexer->lookahead == '{' || is_ascii_digit(lexer->lookahead))) {
         return scan_file_descriptor(scanner, lexer, valid_symbols[EXTGLOB_PREFIX]);
-    }
-
-    if (!error_recovery &&
-        ((valid_symbols[TIMING_KEYWORD] && lexer->lookahead == 't') ||
-         ((valid_symbols[TIMING_OPTION] || valid_symbols[TIMING_TERMINATOR]) && lexer->lookahead == '-'))) {
-        return scan_timing_word(scanner, lexer, valid_symbols);
     }
 
     if (valid_symbols[EXTGLOB_PREFIX] && !(valid_symbols[VARIABLE_NAME] && is_name_start(lexer->lookahead)) &&
