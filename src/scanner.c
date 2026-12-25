@@ -103,13 +103,13 @@ static uint16_t current_depth(const Scanner *scanner) {
     return depth;
 }
 
-// The character that ends the innermost substitution opened after the first `outer` closers, or 0.
-static uint8_t innermost_substitution_end(const Scanner *scanner, uint32_t outer) {
+// The character that ends the innermost substitution opened after the first `outer` closers, or -1 (0 would match a NUL).
+static int32_t innermost_substitution_end(const Scanner *scanner, uint32_t outer) {
     for (uint32_t i = scanner->closers.size; i > outer; i--) {
         uint8_t closer = *array_get(&scanner->closers, i - 1);
         if (closer != SUBSHELL_CLOSER) return closing_character(closer);
     }
-    return 0;
+    return -1;
 }
 
 static inline void advance(TSLexer *lexer) { lexer->advance(lexer, false); }
@@ -1470,6 +1470,8 @@ static bool starts_joined_arithmetic_part(const Scanner *scanner, int32_t c) {
            (c == '`' && scanner->backtick_depth == 0);
 }
 
+static bool at_empty_parentheses_end(TSLexer *lexer);
+
 static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
     bool error_recovery = valid_symbols[ERROR_RECOVERY];
     // Tokens that must touch the previous one (concatenation, an empty assignment value) are decided
@@ -1509,10 +1511,7 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
             return true;
         }
         // In `function f()` the parentheses are not a subshell, which cannot be empty.
-        while (valid_symbols[SUBSHELL_START] && is_blank(lexer->lookahead)) {
-            skip(lexer);
-        }
-        if (valid_symbols[SUBSHELL_START] && lexer->lookahead == ')') {
+        if (valid_symbols[SUBSHELL_START] && at_empty_parentheses_end(lexer)) {
             return false;
         }
         // Nesting too deep for the serialized state is left to the parse as an error.
@@ -1830,6 +1829,21 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
     }
 
     return false;
+}
+
+static bool at_empty_parentheses_end(TSLexer *lexer) {
+    lexer->mark_end(lexer);
+    for (;;) {
+        if (is_blank(lexer->lookahead)) {
+            advance(lexer);
+        } else if (lexer->lookahead == '\\') {
+            advance(lexer);
+            if (lexer->lookahead != '\n') return false;
+            advance(lexer);
+        } else {
+            return lexer->lookahead == ')';
+        }
+    }
 }
 
 void *tree_sitter_bash_external_scanner_create(void) {

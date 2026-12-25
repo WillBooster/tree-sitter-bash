@@ -799,7 +799,8 @@ Function parentheses before a body on the next line
 
 function f()
 { a; }
-function g ( )
+function g ( \
+)
 ( b )
 
 --------------------------------------------------------------------------------
