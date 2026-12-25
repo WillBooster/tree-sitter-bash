@@ -317,25 +317,8 @@
             "type": "CHOICE",
             "members": [
               {
-                "type": "CHOICE",
-                "members": [
-                  {
-                    "type": "SYMBOL",
-                    "name": "_command_statement"
-                  },
-                  {
-                    "type": "SYMBOL",
-                    "name": "pipeline"
-                  },
-                  {
-                    "type": "SYMBOL",
-                    "name": "timed_command"
-                  },
-                  {
-                    "type": "SYMBOL",
-                    "name": "negated_command"
-                  }
-                ]
+                "type": "SYMBOL",
+                "name": "_prefixed_pipeline"
               },
               {
                 "type": "BLANK"
@@ -403,21 +386,8 @@
             "type": "CHOICE",
             "members": [
               {
-                "type": "CHOICE",
-                "members": [
-                  {
-                    "type": "SYMBOL",
-                    "name": "_command_statement"
-                  },
-                  {
-                    "type": "SYMBOL",
-                    "name": "pipeline"
-                  },
-                  {
-                    "type": "SYMBOL",
-                    "name": "negated_command"
-                  }
-                ]
+                "type": "SYMBOL",
+                "name": "_prefixed_pipeline"
               },
               {
                 "type": "BLANK"
@@ -426,6 +396,27 @@
           }
         ]
       }
+    },
+    "_prefixed_pipeline": {
+      "type": "CHOICE",
+      "members": [
+        {
+          "type": "SYMBOL",
+          "name": "_command_statement"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "pipeline"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "timed_command"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "negated_command"
+        }
+      ]
     },
     "coproc_command": {
       "type": "PREC_RIGHT",

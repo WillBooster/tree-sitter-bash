@@ -2053,13 +2053,16 @@ x=`echo ${#x} ${x# #} ${a[ #b]} $# a#b`
           (word))))))
 
 ================================================================================
-Negation without a command and repeated negation
+Negation and timing without a command, repeated or mixed
 ================================================================================
 
 !
 a
 ! ! b | c
 if !; then d; fi
+time
+time time -p d
+! time ! e
 
 --------------------------------------------------------------------------------
 
@@ -2081,4 +2084,17 @@ if !; then d; fi
     condition: (negated_command)
     consequence: (command
       name: (command_name
-        (word)))))
+        (word))))
+  (timed_command)
+  (timed_command
+    (timed_command
+      option: (word)
+      (command
+        name: (command_name
+          (word)))))
+  (negated_command
+    (timed_command
+      (negated_command
+        (command
+          name: (command_name
+            (word)))))))

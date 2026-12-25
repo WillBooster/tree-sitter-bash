@@ -2959,6 +2959,10 @@
           "named": true
         },
         {
+          "type": "timed_command",
+          "named": true
+        },
+        {
           "type": "while_statement",
           "named": true
         },
