@@ -882,3 +882,93 @@ f)
     (command
       name: (command_name
         (word)))))
+
+================================================================================
+Compound assignments as arguments of eval and let
+================================================================================
+
+eval params=(${group}) b=
+let a+=(1)
+
+--------------------------------------------------------------------------------
+
+(program
+  (command
+    name: (command_name
+      (word))
+    argument: (concatenation
+      (word)
+      (array
+        (expansion
+          parameter: (variable_name))))
+    argument: (word))
+  (command
+    name: (command_name
+      (word))
+    argument: (concatenation
+      (word)
+      (array
+        (word)))))
+
+================================================================================
+Functions named like declaration builtins
+================================================================================
+
+export() { a; }
+local () (b)
+export c=1
+
+--------------------------------------------------------------------------------
+
+(program
+  (function_definition
+    name: (word)
+    body: (compound_statement
+      (command
+        name: (command_name
+          (word)))))
+  (function_definition
+    name: (word)
+    body: (subshell
+      (command
+        name: (command_name
+          (word)))))
+  (declaration_command
+    name: (command_name)
+    argument: (variable_assignment
+      name: (variable_name)
+      value: (word))))
+
+================================================================================
+Subshells that open with two parentheses
+================================================================================
+
+if ((a) ); then b; fi
+((c) || (d))
+(( (e) ))
+
+--------------------------------------------------------------------------------
+
+(program
+  (if_statement
+    condition: (subshell
+      (subshell
+        (command
+          name: (command_name
+            (word)))))
+    consequence: (command
+      name: (command_name
+        (word))))
+  (subshell
+    (list
+      left: (subshell
+        (command
+          name: (command_name
+            (word))))
+      right: (subshell
+        (command
+          name: (command_name
+            (word))))))
+  (arithmetic_command
+    (parenthesized_expression
+      (variable_name))))
