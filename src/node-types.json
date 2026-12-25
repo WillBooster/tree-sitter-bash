@@ -949,6 +949,10 @@
           "named": true
         },
         {
+          "type": "array",
+          "named": true
+        },
+        {
           "type": "command_substitution",
           "named": true
         },
@@ -2952,6 +2956,10 @@
         },
         {
           "type": "test_command",
+          "named": true
+        },
+        {
+          "type": "timed_command",
           "named": true
         },
         {
