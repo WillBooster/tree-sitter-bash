@@ -63,6 +63,8 @@ clone homebrew-install https://github.com/Homebrew/install 1ab2a262b99a9ad41ad61
   /install.sh # BSD-2-Clause
 clone kubernetes https://github.com/kubernetes/kubernetes 6892fb29c376b8129f9ee6de0e3ca531cc0af443 \
   '/hack/lib/*.sh' # Apache-2.0
+clone git-extras https://github.com/tj/git-extras 823b9d1b086be54d07c6352d427aa5577d005b51 \
+  /bin/git-release # MIT
 
 files=$(mktemp)
 output=$(mktemp)
@@ -70,7 +72,8 @@ failures=$(mktemp)
 trap 'rm -f "$files" "$output" "$failures"' EXIT
 
 find examples -type f \( -name '*.sh' -or -path 'examples/bash-it/*.bash' -or -path 'examples/bash/*.tests' \
-  -or -path 'examples/gentoo/*.eclass' -or -path 'examples/nvm/bash_completion' \) \
+  -or -path 'examples/gentoo/*.eclass' -or -path 'examples/nvm/bash_completion' \
+  -or -path 'examples/git-extras/bin/*' \) \
   ! -path examples/gentoo/app-antivirus/fangfrisch/files/fangfrisch-has-news.sh \
   ! -path examples/gentoo/eclass/ruby-fakegem.eclass -print | LC_ALL=C sort > "$files"
 

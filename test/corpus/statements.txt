@@ -406,6 +406,43 @@ Regex tests with substitutions and groups
         (regex)))))
 
 ================================================================================
+Regexes on the line after a line continuation
+================================================================================
+
+[[ $a =~ \
+    ^$b(c) ]]
+[[ $a =~ \
+  \
+  $b(c) ]]
+[[ $a =~ \ b ]]
+
+--------------------------------------------------------------------------------
+
+(program
+  (test_command
+    (regex_test
+      left: (simple_expansion
+        (variable_name))
+      right: (concatenation
+        (regex)
+        (simple_expansion
+          (variable_name))
+        (regex))))
+  (test_command
+    (regex_test
+      left: (simple_expansion
+        (variable_name))
+      right: (concatenation
+        (simple_expansion
+          (variable_name))
+        (regex))))
+  (test_command
+    (regex_test
+      left: (simple_expansion
+        (variable_name))
+      right: (regex))))
+
+================================================================================
 Negated extglob patterns in test commands
 ================================================================================
 

@@ -2103,17 +2103,14 @@ static bool scan_heredoc_arrow(Scanner *scanner, TSLexer *lexer, const bool *val
     return scan_heredoc_arrow_after_first(scanner, lexer, valid_symbols);
 }
 
+static bool scan_regex_start(Scanner *scanner, TSLexer *lexer);
+
 // The literal text of the right side of `=~`, which, like bash, reads `(` and `|` as regex characters
 // and a parenthesized group, blanks and metacharacters included, as part of the word up to its matching
 // `)`. Quotes and expansions are separate parts, so the group depth is kept for the text after them.
 static bool scan_regex(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
     uint32_t depth = scanner->regex_depth;
-    if (depth == 0) {
-        while (is_blank(lexer->lookahead)) {
-            skip(lexer);
-        }
-    }
-    bool did_advance = false;
+    bool did_advance = depth == 0 && scan_regex_start(scanner, lexer);
     for (;;) {
         lexer->mark_end(lexer);
         if (at_eof(lexer)) {
@@ -2163,6 +2160,29 @@ static bool scan_regex(Scanner *scanner, TSLexer *lexer, const bool *valid_symbo
     scanner->regex_depth = (uint16_t)depth;
     lexer->result_symbol = REGEX;
     return true;
+}
+
+// Skips the blanks and line continuations before a regex. Returns whether the backslash that ended them
+// escapes a character, which is then read as the start of the regex.
+static bool scan_regex_start(Scanner *scanner, TSLexer *lexer) {
+    for (;;) {
+        if (is_blank(lexer->lookahead)) {
+            skip(lexer);
+            continue;
+        }
+        if (lexer->lookahead != '\\' || awaits_deferred_body(scanner)) {
+            return false;
+        }
+        advance(lexer);
+        if (lexer->lookahead != '\n') {
+            if (!at_eof(lexer)) {
+                advance(lexer);
+            }
+            return true;
+        }
+        // This also drops the backslash read above from the token.
+        skip(lexer);
+    }
 }
 
 typedef enum { STRING_CONTINUE, STRING_STOP, STRING_EMIT } StringStep;
