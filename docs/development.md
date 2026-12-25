@@ -5,9 +5,7 @@
 Use `script/tree-sitter` for CLI commands so generation and native parsing match the Web runtime pinned in `package.json`.
 Its first invocation downloads a matching release binary or builds it with Cargo; the source build needs the CMake pinned in `mise.toml`.
 
-After changing `grammar.js`, `tree-sitter.json`, a corpus case, or a tracked example, run `bun run build/ci` and commit the generated `src/` files.
-Stage added or removed examples with `git add -A examples` before generation: `script/generate` trains only on the Git-tracked example list.
-See `script/generate` for profile inputs and temporary output paths.
+After changing `grammar.js` or `tree-sitter.json`, run `bun run build/ci` and commit the generated `src/` files.
 
 ## Refresh example results
 
