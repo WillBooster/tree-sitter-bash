@@ -19,9 +19,6 @@ export function isWasmStale(): boolean {
   return Math.max(generationInputMtime(Root), ...sources) > fs.statSync(WasmPath).mtimeMs;
 }
 
-// Waiting on a cell that nothing notifies is Node.js's synchronous sleep.
-const SleepCell = new Int32Array(new SharedArrayBuffer(4));
-
 await Parser.init();
 const parser = new Parser();
 parser.setLanguage(await Language.load(WasmPath));
@@ -36,7 +33,6 @@ export function parse(script: string): Tree {
 // Each run of `c` writes its words to a file of its own in $C_LOG: appending to one file could
 // interleave concurrent runs, since printf may split its output at a newline.
 const Prelude = `c() { C_RUNS=$((C_RUNS + 1)); printf '%s\\x1f' "$@" > "$C_LOG/$BASHPID.$C_RUNS"; }
-trap wait EXIT
 `;
 
 export interface Invocation {
@@ -82,24 +78,20 @@ export class Oracle {
     if (syntax.status !== 0) return { kind: 'invalid', reason: syntax.stderr };
 
     fs.mkdirSync(logPath);
+    // Jobs and process substitutions may still run `c` after the script ends. Every process of the script inherits the
+    // last descriptor, which no generated redirection names, and `spawnSync` returns once all of them have closed it.
     const run = spawnSync(this.bash, ['--norc', '--noprofile', scriptPath], {
       cwd: this.directory,
       encoding: 'utf8',
       env: { BASH_ENV: this.preludePath, C_LOG: logPath, PATH: process.env.PATH ?? '' },
-      stdio: ['ignore', 'ignore', 'pipe'],
+      stdio: ['ignore', 'ignore', 'pipe', 'ignore', 'pipe'],
       timeout: 10_000,
     });
-    // `wait` covers jobs but not process substitutions, which may still be running `c`. Subshells are
-    // forks that keep the script path in their arguments.
-    const deadline = Date.now() + 10_000;
-    while (spawnSync('pgrep', ['-f', scriptPath]).status === 0) {
-      if (run.status === null || Date.now() > deadline) {
-        spawnSync('pkill', ['-f', scriptPath]);
-        return { kind: 'invalid', reason: 'bash timed out' };
-      }
-      Atomics.wait(SleepCell, 0, 0, 10);
+    if (run.error) {
+      // Subshells are forks that keep the script path in their arguments.
+      spawnSync('pkill', ['-f', scriptPath]);
+      return { kind: 'invalid', reason: `bash did not finish: ${run.error.message}` };
     }
-    if (run.status === null) return { kind: 'invalid', reason: 'bash timed out' };
     // Any error means that some command did not run as generated; `bash -n` also skips the bodies of
     // command substitutions, whose syntax errors show up only here. `time` reports, warnings about
     // heredocs that reach the end of input, and the unterminated quote of a generated `"`: '`"` are

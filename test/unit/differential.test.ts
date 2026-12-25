@@ -48,7 +48,7 @@ test('preserves command and word boundaries after backquote escape removal', () 
       }
     }
   }
-});
+}, 30_000);
 
 test('preserves words and expansions across backquote line preprocessing', () => {
   for (const quoted of [false, true]) {
