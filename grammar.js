@@ -42,6 +42,8 @@ const EXPANSION_TEXT_BREAKS = ['}', '$', '`', '"', "'", String.raw`\\`, '<', '>'
 // oxlint-disable-next-line no-useless-escape -- Tree-sitter's regex parser requires the escaped opening brackets.
 const SUBSCRIPT_TEXT = /([^\[\]$`"'\\<>]|[<>]+[^(\[\]$`"'\\<>]|\\.)+/;
 
+const DECLARATION_BUILTINS = ['declare', 'typeset', 'export', 'readonly', 'local'];
+
 const PREC = {
   COMMA: -1,
   ASSIGN: 1,
@@ -145,6 +147,7 @@ module.exports = grammar({
     sym('_arithmetic_join'),
     sym('_subshell_start'),
     sym('_brace_substitution_end'),
+    sym('_arithmetic_command_start'),
   ],
 
   // `scan` returns these tokens at a closing character, where no other token of valid input starts except the listed ones:
@@ -266,11 +269,21 @@ module.exports = grammar({
           seq(
             repeat($._command_prefix),
             field('name', $.command_name),
-            repeat(choice(field('argument', $._argument), field('redirect', $._redirect)))
+            repeat(
+              choice(
+                field('argument', choice($._argument, alias($._compound_argument, $.concatenation))),
+                field('redirect', $._redirect)
+              )
+            )
           ),
           repeat1($._command_prefix)
         )
       ),
+
+    // `eval` and `let` take compound assignments as arguments (`eval a=(b c)`), and the word goes on after the
+    // array (`let i=(i+1)%4`).
+    _compound_argument: ($) =>
+      prec.right(seq(alias(sym('_extglob_prefix'), $.word), $.array, optional(concatenationTail($)))),
 
     _command_prefix: ($) => choice(field('assignment', $.variable_assignment), field('redirect', $._redirect)),
 
@@ -280,7 +293,7 @@ module.exports = grammar({
       prec.left(
         seq(
           repeat($._command_prefix),
-          field('name', alias(choice('declare', 'typeset', 'export', 'readonly', 'local'), $.command_name)),
+          field('name', alias(choice(...DECLARATION_BUILTINS), $.command_name)),
           repeat(choice(field('argument', choice($.variable_assignment, $._argument)), field('redirect', $._redirect)))
         )
       ),
@@ -422,8 +435,8 @@ module.exports = grammar({
 
     arithmetic_command: ($) =>
       seq(
+        sym('_arithmetic_command_start'),
         token.nonkeyword('(('),
-        sym('_substitution_start'),
         optional($._arithmetic_expression),
         sym('_substitution_end'),
         token.nonkeyword('))')
@@ -575,7 +588,11 @@ module.exports = grammar({
       seq(
         choice(
           seq('function', field('name', $.word), optional(seq(token.nonkeyword('('), token.nonkeyword(')')))),
-          seq(field('name', $.word), token.nonkeyword('('), token.nonkeyword(')'))
+          seq(
+            field('name', choice($.word, alias(choice(...DECLARATION_BUILTINS), $.word))),
+            token.nonkeyword('('),
+            token.nonkeyword(')')
+          )
         ),
         field('body', $._compound_command)
       ),
