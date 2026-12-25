@@ -79,8 +79,8 @@ typedef struct {
     // followed by more code); the newline that ended the command's line began the body, so a
     // terminator is still owed before what follows.
     bool terminator_owed;
-    // The last token of this scanner was a line continuation that ended a line; nothing concatenates at
-    // the start of the next one.
+    // The last token of this scanner was a line continuation that ended a line, so a `#` inside backquotes starts a
+    // comment at the start of the next one.
     bool after_line_break;
     // The last token of this scanner was heredoc text that ended at the start of a line, where the next token
     // of the body starts, avoiding a backward column scan on each content check.
