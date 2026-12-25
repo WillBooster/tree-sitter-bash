@@ -824,8 +824,8 @@ static bool scan_unquoted_heredoc_delimiter(Scanner *scanner, TSLexer *lexer, He
     return true;
 }
 
-// Scans `<<` or `<<-` after its first `<` has been read.
-static bool scan_heredoc_arrow_after_first(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
+static bool scan_heredoc_arrow(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
+    advance(lexer);
     if (lexer->lookahead != '<') {
         return false;
     }
@@ -854,11 +854,6 @@ static bool scan_heredoc_arrow_after_first(Scanner *scanner, TSLexer *lexer, con
     array_push(&scanner->heredocs, heredoc);
     lexer->result_symbol = allows_indent ? HEREDOC_ARROW_DASH : HEREDOC_ARROW;
     return true;
-}
-
-static bool scan_heredoc_arrow(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
-    advance(lexer);
-    return scan_heredoc_arrow_after_first(scanner, lexer, valid_symbols);
 }
 
 static bool scan_regex_start(TSLexer *lexer);

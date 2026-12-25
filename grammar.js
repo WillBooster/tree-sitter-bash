@@ -802,33 +802,11 @@ module.exports = grammar({
               sym('operator')
             )
           ),
-          repeat(
-            field(
-              'argument',
-              choice(
-                alias($._expansion_text, $.word),
-                alias($._blank_expansion_text, $.word),
-                alias($._angle_text, $.word),
-                $._quoted_or_expansion,
-                alias(sym('_bare_dollar'), $.word)
-              )
-            )
-          )
+          repeat(expansionArgument($))
         ),
         field('operator', alias(token.nonkeyword(token.immediate(choice('*', '@'))), sym('operator'))),
         // Text without an operator (`${x y}`) is rejected by bash only when expanding.
-        repeat1(
-          field(
-            'argument',
-            choice(
-              alias($._expansion_text, $.word),
-              alias($._blank_expansion_text, $.word),
-              alias($._angle_text, $.word),
-              $._quoted_or_expansion,
-              alias(sym('_bare_dollar'), $.word)
-            )
-          )
-        )
+        repeat1(expansionArgument($))
       ),
 
     _expansion_text: () =>
@@ -1050,6 +1028,22 @@ module.exports = grammar({
     comment: () => choice(token(prec(-10, /#.*/)), sym('_backtick_comment')),
   },
 });
+
+/**
+ * @param {any} $
+ */
+function expansionArgument($) {
+  return field(
+    'argument',
+    choice(
+      alias($._expansion_text, $.word),
+      alias($._blank_expansion_text, $.word),
+      alias($._angle_text, $.word),
+      $._quoted_or_expansion,
+      alias(sym('_bare_dollar'), $.word)
+    )
+  );
+}
 
 /**
  * The scanner ends each word with an empty token, so what may follow the word does not multiply the states inside it.
