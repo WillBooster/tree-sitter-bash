@@ -3443,78 +3443,12 @@
       ]
     },
     "raw_string": {
-      "type": "CHOICE",
-      "members": [
-        {
-          "type": "PATTERN",
-          "value": "'[^']*'"
-        },
-        {
-          "type": "SEQ",
-          "members": [
-            {
-              "type": "SYMBOL",
-              "name": "_closer_line_raw_string_start"
-            },
-            {
-              "type": "REPEAT",
-              "content": {
-                "type": "ALIAS",
-                "content": {
-                  "type": "SYMBOL",
-                  "name": "_closer_line_raw_string_content"
-                },
-                "named": true,
-                "value": "string_content"
-              }
-            },
-            {
-              "type": "NONKEYWORD_TOKEN",
-              "content": {
-                "type": "STRING",
-                "value": "'"
-              }
-            }
-          ]
-        }
-      ]
+      "type": "PATTERN",
+      "value": "'[^']*'"
     },
     "ansi_c_string": {
-      "type": "CHOICE",
-      "members": [
-        {
-          "type": "PATTERN",
-          "value": "\\$'([^'\\\\]|\\\\(.|\\n))*'"
-        },
-        {
-          "type": "SEQ",
-          "members": [
-            {
-              "type": "SYMBOL",
-              "name": "_closer_line_ansi_c_string_start"
-            },
-            {
-              "type": "REPEAT",
-              "content": {
-                "type": "ALIAS",
-                "content": {
-                  "type": "SYMBOL",
-                  "name": "_closer_line_ansi_c_string_content"
-                },
-                "named": true,
-                "value": "string_content"
-              }
-            },
-            {
-              "type": "NONKEYWORD_TOKEN",
-              "content": {
-                "type": "STRING",
-                "value": "'"
-              }
-            }
-          ]
-        }
-      ]
+      "type": "PATTERN",
+      "value": "\\$'([^'\\\\]|\\\\(.|\\n))*'"
     },
     "translated_string": {
       "type": "SEQ",
@@ -5798,10 +5732,6 @@
         },
         {
           "type": "SYMBOL",
-          "name": "_joined_comment"
-        },
-        {
-          "type": "SYMBOL",
           "name": "_backtick_comment"
         }
       ]
@@ -5944,26 +5874,6 @@
     {
       "type": "SYMBOL",
       "name": "_regex_concat"
-    },
-    {
-      "type": "SYMBOL",
-      "name": "_closer_line_raw_string_start"
-    },
-    {
-      "type": "SYMBOL",
-      "name": "_closer_line_ansi_c_string_start"
-    },
-    {
-      "type": "SYMBOL",
-      "name": "_closer_line_raw_string_content"
-    },
-    {
-      "type": "SYMBOL",
-      "name": "_closer_line_ansi_c_string_content"
-    },
-    {
-      "type": "SYMBOL",
-      "name": "_joined_comment"
     },
     {
       "type": "SYMBOL",

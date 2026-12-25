@@ -138,11 +138,6 @@ module.exports = grammar({
     sym('_bracket_substitution_start'),
     sym('_regex_start'),
     sym('_regex_concat'),
-    sym('_closer_line_raw_string_start'),
-    sym('_closer_line_ansi_c_string_start'),
-    sym('_closer_line_raw_string_content'),
-    sym('_closer_line_ansi_c_string_content'),
-    sym('_joined_comment'),
     sym('_backtick_comment'),
     sym('_backtick_comment_boundary'),
     sym('__error_recovery'),
@@ -699,29 +694,9 @@ module.exports = grammar({
         token.nonkeyword('"')
       ),
 
-    // Where a heredoc inside `$( )` ends on a line that holds the `)`, bash reads the rest of that line
-    // with its line continuations removed, even inside single quotes, and reads the bodies still queued
-    // before that line right after it, even where it ends inside quotes; the scanner then splits the
-    // quoted text around the continuations and the bodies.
-    raw_string: () =>
-      choice(
-        /'[^']*'/,
-        seq(
-          sym('_closer_line_raw_string_start'),
-          repeat(alias(sym('_closer_line_raw_string_content'), sym('string_content'))),
-          token.nonkeyword("'")
-        )
-      ),
+    raw_string: () => /'[^']*'/,
 
-    ansi_c_string: () =>
-      choice(
-        /\$'([^'\\]|\\(.|\n))*'/,
-        seq(
-          sym('_closer_line_ansi_c_string_start'),
-          repeat(alias(sym('_closer_line_ansi_c_string_content'), sym('string_content'))),
-          token.nonkeyword("'")
-        )
-      ),
+    ansi_c_string: () => /\$'([^'\\]|\\(.|\n))*'/,
 
     translated_string: ($) =>
       seq(
@@ -1081,7 +1056,7 @@ module.exports = grammar({
 
     _arithmetic_parenthesized: ($) => seq(token.nonkeyword('('), $._arithmetic_expression, token.nonkeyword(')')),
 
-    comment: () => choice(token(prec(-10, /#.*/)), sym('_joined_comment'), sym('_backtick_comment')),
+    comment: () => choice(token(prec(-10, /#.*/)), sym('_backtick_comment')),
   },
 });
 

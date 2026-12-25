@@ -739,30 +739,6 @@ done
           argument: (word))))))
 
 ================================================================================
-Recover a complete test after a malformed binary test
-================================================================================
-
-[["" =''4') ;
-	]]
-
-[='|';o ""} $$ ]]
-[[ a == - ]]
-
---------------------------------------------------------------------------------
-
-(program
-  (test_command
-    (ERROR
-      (binary_test
-        left: (string)
-        operator: (test_operator)
-        right: (concatenation (raw_string) (word) (raw_string)))
-      (word)
-      (concatenation (string) (word)))
-    (simple_expansion (special_variable_name)))
-  (test_command (binary_test left: (word) operator: (test_operator) right: (word))))
-
-================================================================================
 Recover a command with a redirect before a malformed subshell
 ================================================================================
 
