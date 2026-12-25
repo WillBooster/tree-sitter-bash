@@ -1471,7 +1471,6 @@ static bool starts_joined_arithmetic_part(const Scanner *scanner, int32_t c) {
 }
 
 static bool at_empty_parentheses_end(TSLexer *lexer);
-static bool at_statement_list_end(const Scanner *scanner, TSLexer *lexer);
 
 static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
     bool error_recovery = valid_symbols[ERROR_RECOVERY];
@@ -1737,9 +1736,17 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
         return scan_backtick_comment(lexer);
     }
 
-    if (valid_symbols[NEWLINE] && at_statement_list_end(scanner, lexer)) {
+    // A statement list ends here without a terminator.
+    if (valid_symbols[NEWLINE] &&
+        (at_eof(lexer) || lexer->lookahead == ')' || (lexer->lookahead == '`' && scanner->backtick_depth > 0))) {
         lexer->result_symbol = NEWLINE;
         return true;
+    }
+    if (valid_symbols[NEWLINE] && lexer->lookahead == ';') {
+        lexer->mark_end(lexer);
+        advance(lexer);
+        lexer->result_symbol = NEWLINE;
+        return lexer->lookahead == ';' || lexer->lookahead == '&';
     }
 
     // Only the innermost open substitution or subshell can end, so a `]` or `}` argument inside `$( )` ends nothing.
@@ -1756,8 +1763,7 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
 
     // Bash ends backquotes at the first unescaped backquote, even inside single quotes (`echo '`),
     // and then reports the unterminated quote when it runs the substitution. So a quote that the next
-    // backquote cuts short closes the substitution there when it may close, and otherwise is skipped
-    // up to the backquote, which then cannot be parsed; the quote never hides the text after it.
+    // backquote cuts short is skipped up to the backquote and never hides the text after it.
     if (scanner->backtick_depth > 0 && lexer->lookahead == '\'') {
         advance(lexer);
         lexer->mark_end(lexer);
@@ -1772,9 +1778,6 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
         }
         if (lexer->lookahead != '`') {
             return false;
-        }
-        if (valid_symbols[BACKTICK_CLOSE]) {
-            return close_backtick(scanner, lexer);
         }
         lexer->mark_end(lexer);
         lexer->result_symbol = LINE_CONTINUATION;
@@ -1850,16 +1853,6 @@ static bool at_empty_parentheses_end(TSLexer *lexer) {
             return lexer->lookahead == ')';
         }
     }
-}
-
-// Reads ahead only at a `;`, where the scanner has no other token to return.
-static bool at_statement_list_end(const Scanner *scanner, TSLexer *lexer) {
-    if (lexer->lookahead == ';') {
-        lexer->mark_end(lexer);
-        advance(lexer);
-        return lexer->lookahead == ';' || lexer->lookahead == '&';
-    }
-    return at_eof(lexer) || lexer->lookahead == ')' || (lexer->lookahead == '`' && scanner->backtick_depth > 0);
 }
 
 void *tree_sitter_bash_external_scanner_create(void) {

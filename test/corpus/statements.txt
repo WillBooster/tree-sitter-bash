@@ -897,7 +897,8 @@ Statement lists that end without a terminator
 x=`b`
 case c in d) e;; f) (g);& h) i & ;; esac
 if (j) then { k; } fi
-l
+if [[ l ]];then m;fi
+n
 
 --------------------------------------------------------------------------------
 
@@ -940,6 +941,12 @@ l
       (command
         name: (command_name
           (word)))))
+  (if_statement
+    condition: (test_command
+      (word))
+    consequence: (command
+      name: (command_name
+        (word))))
   (command
     name: (command_name
       (word))))
