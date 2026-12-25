@@ -414,7 +414,7 @@ static void remove_heredoc(Scanner *scanner, uint32_t index) {
     }
 }
 
-static bool skip_parenthesized(TSLexer *lexer);
+static bool skip_group(TSLexer *lexer, int32_t open, int32_t close, uint32_t *length);
 
 // Bash reads `$((` as arithmetic if the second `(` closes right before the substitution's `)`.
 static bool scan_substitution_start_after_dollar(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
@@ -426,7 +426,8 @@ static bool scan_substitution_start_after_dollar(Scanner *scanner, TSLexer *lexe
     // A `$((` inside arithmetic is taken as arithmetic too, so that nested openers are not scanned repeatedly.
     bool inside_parent = scanner->backtick_depth == 0 || scanner->closers.size > scanner->backtick_closers;
     bool nested = inside_parent && scanner->closers.size > 0 && *array_back(&scanner->closers) == ARITHMETIC_CLOSER;
-    if (arithmetic && !nested && skip_parenthesized(lexer)) {
+    uint32_t length = 0;
+    if (arithmetic && !nested && skip_group(lexer, '(', ')', &length)) {
         arithmetic = lexer->lookahead == ')';
     }
     if (arithmetic && valid_symbols[ARITHMETIC_SUBSTITUTION_START]) {
@@ -1110,29 +1111,13 @@ static bool scan_extglob_prefix(Scanner *scanner, TSLexer *lexer, bool in_value)
     return (lexer->lookahead != '#' || in_value) && continue_extglob_prefix(scanner, lexer, false);
 }
 
-// Skips a quoted span from its opening quote through its closing one.
-static void skip_quoted(TSLexer *lexer) {
-    int32_t quote = lexer->lookahead;
-    advance(lexer);
-    while (!at_eof(lexer) && lexer->lookahead != quote) {
-        if (lexer->lookahead == '\\' && quote != '\'') {
-            advance(lexer);
-            if (at_eof(lexer)) {
-                return;
-            }
-        }
-        advance(lexer);
-    }
-    advance(lexer);
-}
-
-// Skips quoted text and backslash escapes as bash does when it matches parentheses. Reports false if the group does
-// not close within the limit, which keeps parsing linear where many groups stay open; the longest group in a survey of
-// open-source scripts has 203 characters.
-static bool skip_parenthesized(TSLexer *lexer) {
+// Skips quoted text and backslash escapes as bash does when it matches brackets, and adds the characters read to
+// `length`. Reports false if the group does not close before `length` reaches the limit, which keeps parsing linear
+// where many groups stay open; the longest group in a survey of open-source scripts has 203 characters.
+static bool skip_group(TSLexer *lexer, int32_t open, int32_t close, uint32_t *length) {
     uint32_t depth = 0;
     int32_t quote = 0;
-    for (uint32_t length = 0; length < MAX_GROUP_LENGTH && !at_eof(lexer); length++) {
+    for (; *length < MAX_GROUP_LENGTH && !at_eof(lexer); ++*length) {
         int32_t c = lexer->lookahead;
         advance(lexer);
         if (c == '\\' && quote != '\'') {
@@ -1141,10 +1126,12 @@ static bool skip_parenthesized(TSLexer *lexer) {
             quote = c == quote ? 0 : quote;
         } else if (c == '\'' || c == '"' || c == '`') {
             quote = c;
-        } else if (c == '(') {
+        } else if (c == open) {
             depth++;
-        } else if (c == ')' && --depth == 0) {
+        } else if (c == close && --depth == 0) {
             return true;
+        } else if (c == '$' && lexer->lookahead == '(' && open != '(') {
+            skip_group(lexer, '(', ')', length);
         }
     }
     return false;
@@ -1180,33 +1167,14 @@ static bool scan_name_or_extglob_prefix(Scanner *scanner, TSLexer *lexer, const 
     if (lexer->lookahead == '[') {
         // Like bash, the subscript extends to the matching `]` across lines; without one the name
         // still starts an assignment, so the parse reports the missing `]`.
-        uint32_t depth = 0;
-        while (!at_eof(lexer)) {
-            int32_t c = lexer->lookahead;
-            if (c == '[') {
-                depth++;
-            } else if (c == ']' && --depth == 0) {
-                advance(lexer);
-                break;
-            } else if (c == '\\') {
-                advance(lexer);
-            } else if (c == '\'' || c == '"' || c == '`') {
-                // Brackets inside quotes do not count (`A["]"]=x`).
-                skip_quoted(lexer);
-                continue;
-            } else if (c == '$') {
-                advance(lexer);
-                if (lexer->lookahead == '(') {
-                    skip_parenthesized(lexer);
-                }
-                continue;
-            }
+        uint32_t length = 0;
+        if (!skip_group(lexer, '[', ']', &length)) {
+            return true;
+        }
+        if (lexer->lookahead == '+') {
             advance(lexer);
         }
-        if (depth == 0 && lexer->lookahead == '+') {
-            advance(lexer);
-        }
-        if (depth != 0 || lexer->lookahead == '=') {
+        if (lexer->lookahead == '=') {
             return true;
         }
         return valid_symbols[EXTGLOB_PREFIX] && continue_extglob_prefix(scanner, lexer, true);
