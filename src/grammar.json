@@ -317,16 +317,28 @@
             "type": "CHOICE",
             "members": [
               {
-                "type": "SYMBOL",
-                "name": "_command_statement"
+                "type": "CHOICE",
+                "members": [
+                  {
+                    "type": "SYMBOL",
+                    "name": "_command_statement"
+                  },
+                  {
+                    "type": "SYMBOL",
+                    "name": "pipeline"
+                  },
+                  {
+                    "type": "SYMBOL",
+                    "name": "timed_command"
+                  },
+                  {
+                    "type": "SYMBOL",
+                    "name": "negated_command"
+                  }
+                ]
               },
               {
-                "type": "SYMBOL",
-                "name": "pipeline"
-              },
-              {
-                "type": "SYMBOL",
-                "name": "timed_command"
+                "type": "BLANK"
               }
             ]
           }

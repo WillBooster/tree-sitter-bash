@@ -2051,3 +2051,34 @@ x=`echo ${#x} ${x# #} ${a[ #b]} $# a#b`
           (simple_expansion
             (special_variable_name))
           (word))))))
+
+================================================================================
+Negation without a command and repeated negation
+================================================================================
+
+!
+a
+! ! b | c
+if !; then d; fi
+
+--------------------------------------------------------------------------------
+
+(program
+  (negated_command)
+  (command
+    name: (command_name
+      (word)))
+  (negated_command
+    (negated_command
+      (pipeline
+        (command
+          name: (command_name
+            (word)))
+        (command
+          name: (command_name
+            (word))))))
+  (if_statement
+    condition: (negated_command)
+    consequence: (command
+      name: (command_name
+        (word)))))
