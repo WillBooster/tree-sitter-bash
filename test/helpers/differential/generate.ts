@@ -17,9 +17,6 @@ class ScriptGenerator {
   private output = '';
   // Heredoc bodies wait for the next newline at their substitution depth, as bash reads them.
   private readonly pendingHeredocs: Heredoc[][] = [[]];
-  // Bodies queued on a line whose heredoc ends at a line holding the substitution's `)`: bash reads them
-  // right after that line, at the next newline whatever its depth.
-  private readonly deferredHeredocs: Heredoc[] = [];
   private nextCommandId = 0;
   private nextDataId = 0;
   private nextFunctionId = 0;
@@ -32,11 +29,9 @@ class ScriptGenerator {
   // Words without quotes, expansions, or line continuations, where those would change how bash reads
   // them.
   private plainWords = 0;
-  // After a quoted delimiter, bash does not join the line that ends a body at the substitution's `)`, so
-  // a deferred body follows the line's first newline even after a backslash or inside quotes, and bash
-  // reads the body lines after it as code, whose words the oracle cannot count; the line then stays
-  // unbroken up to its newline.
-  private unjoinedClosingLine = false;
+  // On a line that ends a body at the substitution's `)`, bash removes line continuations even inside single quotes
+  // and comments unless the delimiter is quoted, which the grammar does not model.
+  private joinedClosingLine = false;
   private heredocsDisabled = 0;
   private substitutionsDisabled = 0;
   // Whether the last statement emitted is a compound command, after which bash reads a reserved
@@ -63,9 +58,9 @@ class ScriptGenerator {
 
   private newline(): void {
     this.emit('\n');
-    this.unjoinedClosingLine = false;
+    this.joinedClosingLine = false;
     const pending = this.pendingHeredocs.at(-1) ?? [];
-    for (const { body } of [...this.deferredHeredocs.splice(0), ...pending.splice(0)]) this.emit(body);
+    for (const { body } of pending.splice(0)) this.emit(body);
   }
 
   // Separates or ends a statement; a newline also starts the bodies of pending heredocs.
@@ -89,7 +84,7 @@ class ScriptGenerator {
         // A comment ends at the newline even after a backslash.
         this.emit(' # ');
         this.emit(this.dataText());
-        if (this.random.chance(0.3)) this.emit(' \\');
+        if (!this.joinedClosingLine && this.random.chance(0.3)) this.emit(' \\');
         this.newline();
         break;
       }
@@ -101,8 +96,7 @@ class ScriptGenerator {
 
   // A space between words, sometimes a tab or continued onto the next line.
   private space(): void {
-    const continued =
-      this.random.chance(0.08) && !this.inBackquotes && this.plainWords === 0 && !this.unjoinedClosingLine;
+    const continued = this.random.chance(0.08) && !this.inBackquotes && this.plainWords === 0;
     this.emit(continued ? this.random.pick([' \\\n', ' \\\n\\\n']) : this.random.pick([' ', ' ', ' ', '\t', '  ']));
   }
 
@@ -417,7 +411,7 @@ class ScriptGenerator {
           String.raw`a\\`,
           String.raw`"\\"`,
         ];
-        this.emit(this.random.pick(this.unjoinedClosingLine ? words.filter((word) => !word.includes('\n')) : words));
+        this.emit(this.random.pick(this.joinedClosingLine ? words.filter((word) => !word.includes('\n')) : words));
         break;
       }
       case 4: {
@@ -482,10 +476,6 @@ class ScriptGenerator {
     this.emit('`');
     this.inBackquotes = true;
     this.backquoteEscapes = escapes;
-    // Bash reads a deferred body right after its line, while the backquotes' end would cut it short
-    // for the parser.
-    const heredocs = this.deferredHeredocs.length === 0;
-    if (!heredocs) this.heredocsDisabled++;
     this.pendingHeredocs.push([]);
     this.statement(MaxDepth);
     if ((this.pendingHeredocs.at(-1)?.length ?? 0) > 0) {
@@ -494,16 +484,14 @@ class ScriptGenerator {
       if (this.random.chance(0.5)) this.output = this.output.slice(0, -1);
     }
     this.pendingHeredocs.pop();
-    if (!heredocs) this.heredocsDisabled--;
     this.inBackquotes = false;
     this.backquoteEscapes = 'none';
     this.emit('`');
   }
 
   // The body of `$(…)` or `<(…)`: its heredocs end inside it, so a newline precedes the closer when
-  // one is pending. Bash also ends a body at a line that starts with its delimiter and holds the `)`,
-  // and then reads the rest of that line, without its line continuations unless the delimiter is
-  // quoted, after the bodies still queued on the line.
+  // one is pending. Bash also ends the last body at a line that starts with its delimiter and holds the `)`,
+  // and then reads the rest of that line.
   // Bash 5.2 drops the second and later `;` after a heredoc inside a command substitution, so a
   // substitution holds heredocs only as a lone simple command without nested substitutions.
   private substitutionBody(depth: number): void {
@@ -521,30 +509,28 @@ class ScriptGenerator {
     // `$((` starts an arithmetic expansion unless bash fails to parse one, which the grammar does not model.
     if (this.output[start] === '(') this.output = `${this.output.slice(0, start)} ${this.output.slice(start)}`;
     const pending = this.pendingHeredocs.at(-1) ?? [];
-    if (pending.length > 0 && this.random.chance(0.3)) {
-      const closing = this.random.int(pending.length);
-      // After a quoted delimiter the line is not joined, so the `)` must stay on it.
-      const plain = pending[closing]?.quoted ?? false;
-      const deferred = pending.splice(closing + 1);
+    const last = pending.at(-1);
+    if (last) {
       this.newline();
-      // The last body emitted ends with its delimiter line, which now continues up to the closer.
-      this.output = this.output.slice(0, -1);
-      this.deferredHeredocs.push(...deferred);
-      if (plain && deferred.length > 0) this.unjoinedClosingLine = true;
-      if (this.random.chance(0.6)) {
-        this.emit(' ');
-        this.heredocsDisabled++;
-        this.substitutionsDisabled++;
-        if (plain) this.plainWords++;
-        this.simpleCommand(depth + 1);
-        if (plain) this.plainWords--;
-        this.substitutionsDisabled--;
-        this.heredocsDisabled--;
-      }
-    } else if (pending.length > 0) {
-      this.newline();
+      if (this.random.chance(0.3)) this.closingLine(last.quoted, depth);
     }
     this.pendingHeredocs.pop();
+  }
+
+  // Continues the delimiter line that ends the last body emitted, up to the substitution's closer.
+  private closingLine(quoted: boolean, depth: number): void {
+    this.output = this.output.slice(0, -1);
+    this.joinedClosingLine = !quoted;
+    if (this.random.chance(0.4)) return;
+    this.emit(' ');
+    this.heredocsDisabled++;
+    this.substitutionsDisabled++;
+    // Without joining, the `)` must stay on the line.
+    if (quoted) this.plainWords++;
+    this.simpleCommand(depth + 1);
+    if (quoted) this.plainWords--;
+    this.substitutionsDisabled--;
+    this.heredocsDisabled--;
   }
 
   // Bash 5.2 parses a substitution inside the right side of `=~` in part as a regex, rejecting a
