@@ -37,9 +37,11 @@ enum TokenType {
     BACKQUOTE_ESCAPE,
     REDIRECT_DESTINATION_START,
     ARITHMETIC_JOIN,
+    SUBSHELL_START,
+    BRACE_SUBSTITUTION_END,
 };
 
-enum { COMMAND_CLOSER_PENDING = 1, ARITHMETIC_CLOSER = 2 };
+enum { COMMAND_CLOSER_PENDING = 1, ARITHMETIC_CLOSER = 2, SUBSHELL_CLOSER = 3 };
 enum { MAX_GROUP_LENGTH = 1024 };
 
 typedef Array(int32_t) CodePoints;
@@ -88,12 +90,26 @@ typedef struct {
     uint16_t backtick_regex_depth;
 } Scanner;
 
-static inline uint16_t current_depth(Scanner *scanner) {
-    return scanner->backtick_depth + scanner->closers.size;
+static inline uint8_t closing_character(uint8_t closer) {
+    return closer == COMMAND_CLOSER_PENDING || closer == ARITHMETIC_CLOSER || closer == SUBSHELL_CLOSER ? ')' : closer;
 }
 
-static inline uint8_t substitution_closer(uint8_t closer) {
-    return closer == COMMAND_CLOSER_PENDING || closer == ARITHMETIC_CLOSER ? ')' : closer;
+// Subshells do not count, because heredoc bodies cross their parentheses.
+static uint16_t current_depth(const Scanner *scanner) {
+    uint16_t depth = scanner->backtick_depth;
+    for (uint32_t i = 0; i < scanner->closers.size; i++) {
+        depth += *array_get(&scanner->closers, i) != SUBSHELL_CLOSER;
+    }
+    return depth;
+}
+
+// The character that ends the innermost substitution opened after the first `outer` closers, or -1 (0 would match a NUL).
+static int32_t innermost_substitution_end(const Scanner *scanner, uint32_t outer) {
+    for (uint32_t i = scanner->closers.size; i > outer; i--) {
+        uint8_t closer = *array_get(&scanner->closers, i - 1);
+        if (closer != SUBSHELL_CLOSER) return closing_character(closer);
+    }
+    return -1;
 }
 
 static inline void advance(TSLexer *lexer) { lexer->advance(lexer, false); }
@@ -450,8 +466,7 @@ static bool scan_heredoc_content(Scanner *scanner, TSLexer *lexer, uint32_t inde
             // Where the backquotes are innermost, bash fixes their extent before it reads the body, so
             // the rule is off.
             uint16_t outside_backquotes = in_backquotes ? scanner->backtick_closers : 0;
-            bool in_parenthesized =
-                scanner->closers.size > outside_backquotes && substitution_closer(*array_back(&scanner->closers)) == ')';
+            bool in_parenthesized = innermost_substitution_end(scanner, outside_backquotes) == ')';
             bool prefix_marked = false;
             int32_t escaped_after_prefix = 0;
             // At the end of input the lookahead is 0, which a delimiter holding NUL would otherwise match.
@@ -496,7 +511,7 @@ static bool scan_heredoc_content(Scanner *scanner, TSLexer *lexer, uint32_t inde
             // Inside a substitution, bash also ends the body at a delimiter directly followed by the
             // innermost substitution's closer (`)` or `}`) or a closing backquote.
             bool ends_line = lexer->lookahead == '\n' || at_eof(lexer) ||
-                             (scanner->closers.size > 0 && lexer->lookahead == substitution_closer(*array_back(&scanner->closers))) ||
+                             lexer->lookahead == innermost_substitution_end(scanner, 0) ||
                              (lexer->lookahead == '`' && in_backquotes);
             if (!escaped && matched == heredoc->delimiter_length && ends_line) {
                 if (did_advance) {
@@ -1455,6 +1470,8 @@ static bool starts_joined_arithmetic_part(const Scanner *scanner, int32_t c) {
            (c == '`' && scanner->backtick_depth == 0);
 }
 
+static bool at_empty_parentheses_end(TSLexer *lexer);
+
 static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
     bool error_recovery = valid_symbols[ERROR_RECOVERY];
     // Tokens that must touch the previous one (concatenation, an empty assignment value) are decided
@@ -1486,12 +1503,16 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
     // Counted before a heredoc body may start, so a newline right after `$(` is inside it.
     if (!error_recovery &&
         (valid_symbols[SUBSTITUTION_START] || valid_symbols[BRACE_SUBSTITUTION_START] ||
-         valid_symbols[BRACKET_SUBSTITUTION_START])) {
+         valid_symbols[BRACKET_SUBSTITUTION_START] || valid_symbols[SUBSHELL_START])) {
         if (valid_symbols[SUBSTITUTION_START] && scanner->closers.size > 0 &&
             *array_back(&scanner->closers) == COMMAND_CLOSER_PENDING) {
             *array_back(&scanner->closers) = ')';
             lexer->result_symbol = SUBSTITUTION_START;
             return true;
+        }
+        // In `function f()` the parentheses are not a subshell, which cannot be empty.
+        if (valid_symbols[SUBSHELL_START] && at_empty_parentheses_end(lexer)) {
+            return false;
         }
         // Nesting too deep for the serialized state is left to the parse as an error.
         if (serialized_size(scanner) + CLOSER_SIZE > TREE_SITTER_SERIALIZATION_BUFFER_SIZE) {
@@ -1499,9 +1520,11 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
         }
         lexer->result_symbol = valid_symbols[SUBSTITUTION_START]         ? SUBSTITUTION_START
                                : valid_symbols[BRACE_SUBSTITUTION_START] ? BRACE_SUBSTITUTION_START
+                               : valid_symbols[SUBSHELL_START]           ? SUBSHELL_START
                                                                          : BRACKET_SUBSTITUTION_START;
         uint8_t closer = lexer->result_symbol == SUBSTITUTION_START         ? ')'
                          : lexer->result_symbol == BRACE_SUBSTITUTION_START ? '}'
+                         : lexer->result_symbol == SUBSHELL_START           ? SUBSHELL_CLOSER
                                                                             : ']';
         array_push(&scanner->closers, closer);
         array_push(&scanner->closer_regex_depths, scanner->regex_depth);
@@ -1713,13 +1736,15 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
         return scan_backtick_comment(lexer);
     }
 
-    // Only the innermost open substitution can end, so a `]` or `}` argument inside `$( )` ends nothing.
-    if (valid_symbols[SUBSTITUTION_END] && scanner->closers.size > 0 &&
-        lexer->lookahead == substitution_closer(*array_back(&scanner->closers))) {
+    // Only the innermost open substitution or subshell can end, so a `]` or `}` argument inside `$( )` ends nothing.
+    // The end at a `}` has a token of its own, because an argument may start with `}` (`${ echo }; }`).
+    enum TokenType end = lexer->lookahead == '}' ? BRACE_SUBSTITUTION_END : SUBSTITUTION_END;
+    if (valid_symbols[end] && scanner->closers.size > 0 &&
+        lexer->lookahead == closing_character(*array_back(&scanner->closers))) {
         array_pop(&scanner->closers);
         scanner->regex_depth = array_pop(&scanner->closer_regex_depths);
         discard_unstarted_heredocs(scanner);
-        lexer->result_symbol = SUBSTITUTION_END;
+        lexer->result_symbol = end;
         return true;
     }
 
@@ -1804,6 +1829,21 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
     }
 
     return false;
+}
+
+static bool at_empty_parentheses_end(TSLexer *lexer) {
+    lexer->mark_end(lexer);
+    for (;;) {
+        if (is_blank(lexer->lookahead)) {
+            advance(lexer);
+        } else if (lexer->lookahead == '\\') {
+            advance(lexer);
+            if (lexer->lookahead != '\n') return false;
+            advance(lexer);
+        } else {
+            return lexer->lookahead == ')';
+        }
+    }
 }
 
 void *tree_sitter_bash_external_scanner_create(void) {
