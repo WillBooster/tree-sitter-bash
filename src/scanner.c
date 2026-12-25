@@ -1252,6 +1252,7 @@ static bool scan_word_boundary(Scanner *scanner, TSLexer *lexer, bool regex) {
 
 // Bash removes every backslash-newline before it splits words, so the ones here are part of the concatenation if the
 // word continues on the next line (`a\` + `\` + `b` is `ab`).
+// code-gauge-allow functionCognitiveComplexity -- Splitting the loop over continuations would hide the order of the checks.
 static bool word_goes_on(Scanner *scanner, TSLexer *lexer, bool regex) {
     while (lexer->lookahead == '\\') {
         advance(lexer);
@@ -1460,8 +1461,8 @@ static bool at_empty_parentheses_end(TSLexer *lexer);
 
 static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
     bool error_recovery = valid_symbols[ERROR_RECOVERY];
-    // Tokens that must touch the previous one (concatenation, an empty assignment value) are decided
-    // by the character right after it, even when blanks are skipped below to find a newline.
+    // Tokens that must touch the previous one (e.g. an empty assignment value) are decided by the character right
+    // after it, even when blanks are skipped below to find a newline.
     int32_t first = lexer->lookahead;
     bool is_eof = at_eof(lexer);
     // Kept only if this call returns a token, so the flag lasts until the scanner's next token.
