@@ -144,21 +144,6 @@
     ]
   },
   {
-    "type": "ansi_c_string",
-    "named": true,
-    "fields": {},
-    "children": {
-      "multiple": true,
-      "required": false,
-      "types": [
-        {
-          "type": "string_content",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
     "type": "arithmetic_command",
     "named": true,
     "fields": {},
@@ -2467,21 +2452,6 @@
     }
   },
   {
-    "type": "raw_string",
-    "named": true,
-    "fields": {},
-    "children": {
-      "multiple": true,
-      "required": false,
-      "types": [
-        {
-          "type": "string_content",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
     "type": "redirected_statement",
     "named": true,
     "fields": {
@@ -3333,10 +3303,6 @@
     "named": false
   },
   {
-    "type": "'",
-    "named": false
-  },
-  {
     "type": "(",
     "named": false
   },
@@ -3557,6 +3523,10 @@
     "named": false
   },
   {
+    "type": "ansi_c_string",
+    "named": true
+  },
+  {
     "type": "case",
     "named": false
   },
@@ -3622,6 +3592,10 @@
   },
   {
     "type": "operator",
+    "named": true
+  },
+  {
+    "type": "raw_string",
     "named": true
   },
   {

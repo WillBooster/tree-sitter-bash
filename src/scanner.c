@@ -32,11 +32,6 @@ enum TokenType {
     BRACKET_SUBSTITUTION_START,
     REGEX_START,
     REGEX_CONCAT,
-    CLOSER_LINE_RAW_STRING_START,
-    CLOSER_LINE_ANSI_C_STRING_START,
-    CLOSER_LINE_RAW_STRING_CONTENT,
-    CLOSER_LINE_ANSI_C_STRING_CONTENT,
-    JOINED_COMMENT,
     BACKTICK_COMMENT,
     BACKTICK_COMMENT_BOUNDARY,
     ERROR_RECOVERY,
@@ -63,9 +58,6 @@ typedef struct {
     bool is_raw;
     bool allows_indent;
     bool started;
-    // Queued on the same line as a heredoc whose body ended at a line holding the substitution's `)`:
-    // bash then reads this body right after that line, wherever the line ends.
-    bool deferred;
     uint16_t depth;
     uint16_t delimiter_length;
     uint32_t delimiter_offset;
@@ -94,23 +86,9 @@ typedef struct {
     // The last token of this scanner was a line continuation that ended a line; nothing concatenates at
     // the start of the next one.
     bool after_line_break;
-    // The rest of a line that ended a heredoc body at the substitution's `)` is being read: bash reads it
-    // with its line continuations removed, even inside single quotes and comments.
-    bool joined_line;
-    // A line continuation was split before its newline, where a deferred body started; its newline is still
-    // to be read, at the end of a word (`in_word`, of a regex if `in_regex`) or between words.
-    bool split_continuation;
-    bool split_continuation_in_word;
-    bool split_continuation_in_regex;
-    // A quoted string on a line that ended a body at the substitution's `)` has just opened; its first text
-    // token may be empty, so that it always has one and joining them gives its value.
-    bool closer_line_string_opened;
     // The last token of this scanner was heredoc text that ended at the start of a line, where the next token
     // of the body starts, avoiding a backward column scan on each content check.
     bool heredoc_line_start;
-    // A deferred body after the line that ended a body at the substitution's `)` ends at a line holding a `)`
-    // too, so a terminator is owed after that `)`: the number of closers open up to and including it, or 0.
-    uint16_t terminator_owed_closers;
     // The number of unclosed parentheses in the regex being read, which hold blanks and metacharacters.
     uint16_t regex_depth;
     uint16_t backtick_regex_depth;
@@ -195,14 +173,12 @@ typedef struct {
     bool empty;
 } BackquotedBackslashes;
 
-static bool awaits_deferred_body(Scanner *scanner);
-
 // Bash removes source continuations while reading backquotes, then the resulting command text can
 // contain another continuation. A remaining backslash can instead escape the next physical line's first character.
-static BackquotedBackslashes read_backquoted_run(Scanner *scanner, TSLexer *lexer, uint32_t count, bool join_lines, bool mark) {
+static BackquotedBackslashes read_backquoted_run(Scanner *scanner, TSLexer *lexer, uint32_t count, bool mark) {
     count = read_backslash_run(lexer, count, mark);
     BackquotedBackslashes result = {.run = classify_backslash_run(scanner, count, lexer->lookahead), .count = count};
-    if (!join_lines || scanner->backtick_depth == 0 || lexer->lookahead != '\n') {
+    if (scanner->backtick_depth == 0 || lexer->lookahead != '\n') {
         return result;
     }
     uint32_t carried = 0;
@@ -247,8 +223,7 @@ static bool finish_backquote_escape(TSLexer *lexer, const bool *valid_symbols) {
 // ends at the backslash that bash removes: at the run, or after the backslashes before that one, where the end is
 // marked.
 static BackquotedRun read_word_backslashes(Scanner *scanner, TSLexer *lexer, uint32_t count, bool *rewritten) {
-    BackquotedBackslashes result = read_backquoted_run(scanner, lexer, count,
-                                                       scanner->joined_line || !awaits_deferred_body(scanner), true);
+    BackquotedBackslashes result = read_backquoted_run(scanner, lexer, count, true);
     count = result.count;
     BackslashRun run = result.run;
     *rewritten |= result.joined || (run == RUN_LEAVES_NEXT && count % 2 != 0);
@@ -270,15 +245,14 @@ static BackquotedRun read_word_backslashes(Scanner *scanner, TSLexer *lexer, uin
     return TEXT_GOES_ON;
 }
 
-// Like read_word_backslashes for double-quoted text, in which a newline that starts a deferred body is not escaped;
-// the text ends at the run only where it would be empty.
-static BackquotedRun read_string_backslashes(Scanner *scanner, TSLexer *lexer, bool line_breaks, bool did_advance) {
-    BackquotedBackslashes result = read_backquoted_run(scanner, lexer, 0, !line_breaks, true);
+// Like read_word_backslashes for double-quoted text, which ends at the run only where it would be empty.
+static BackquotedRun read_string_backslashes(Scanner *scanner, TSLexer *lexer, bool did_advance) {
+    BackquotedBackslashes result = read_backquoted_run(scanner, lexer, 0, true);
     BackslashRun run = result.run;
     if (run == RUN_REMOVES_LAST) {
         return result.count == 1 && !result.joined && !did_advance ? TEXT_ENDS_AT_RUN : TEXT_ENDS;
     }
-    if (run == RUN_ESCAPES_NEXT && !at_eof(lexer) && !(line_breaks && lexer->lookahead == '\n')) {
+    if (run == RUN_ESCAPES_NEXT && !at_eof(lexer)) {
         advance(lexer);
     }
     return TEXT_GOES_ON;
@@ -323,7 +297,7 @@ static unsigned decode_varint(const char *in, unsigned available, int32_t *c) {
 
 // Serialized layout: empty (0 bytes) when every field is at its reset value; otherwise the boolean flags byte, a
 // section mask byte, and the active sections in bit order: backquote saved depths (two uint16s), separate-escape
-// column (uint32), closer count owing a terminator (uint16), regex depth (uint16), open substitutions (uint16 count,
+// column (uint32), regex depth (uint16), open substitutions (uint16 count,
 // one byte each, then saved regex depths as uint16), and heredocs (uint8 count, then flags, uint16 depth, uint16
 // delimiter length, and varint code points). `SCANNER_HEADER_SIZE + 1` bounds the fixed overhead when all sections
 // are active so `serialized_size` never underestimates a later non-allocating state change.
@@ -331,12 +305,11 @@ enum {
     SECTION_BACKTICK = 1 << 0,
     SECTION_BACKTICK_IN_STRING = 1 << 1,
     SECTION_SEPARATE_ESCAPE = 1 << 2,
-    SECTION_OWED_CLOSERS = 1 << 3,
-    SECTION_REGEX_DEPTH = 1 << 4,
-    SECTION_CLOSERS = 1 << 5,
-    SECTION_HEREDOCS = 1 << 6,
+    SECTION_REGEX_DEPTH = 1 << 3,
+    SECTION_CLOSERS = 1 << 4,
+    SECTION_HEREDOCS = 1 << 5,
 };
-#define SCANNER_HEADER_SIZE (2 + sizeof(uint32_t) + 5 * sizeof(uint16_t))
+#define SCANNER_HEADER_SIZE (2 + sizeof(uint32_t) + 4 * sizeof(uint16_t))
 #define CLOSER_SIZE (1 + sizeof(uint16_t))
 #define HEREDOC_HEADER_SIZE (3 + 2 * sizeof(uint16_t))
 
@@ -368,13 +341,7 @@ static void scanner_reset(Scanner *scanner) {
     scanner->backtick_closers = 0;
     scanner->terminator_owed = false;
     scanner->after_line_break = false;
-    scanner->joined_line = false;
-    scanner->split_continuation = false;
-    scanner->split_continuation_in_word = false;
-    scanner->split_continuation_in_regex = false;
-    scanner->closer_line_string_opened = false;
     scanner->heredoc_line_start = false;
-    scanner->terminator_owed_closers = 0;
     scanner->regex_depth = 0;
     scanner->backtick_regex_depth = 0;
 }
@@ -391,24 +358,16 @@ static int32_t active_heredoc_index(Scanner *scanner) {
     return active;
 }
 
-// The next body to start: the first deferred heredoc, or else the first unstarted heredoc opened at the
-// current substitution depth.
+// The next body to start: the first unstarted heredoc opened at the current substitution depth.
 static int32_t next_heredoc_index(Scanner *scanner) {
     uint16_t depth = current_depth(scanner);
-    int32_t next = -1;
     for (uint32_t i = 0; i < scanner->heredocs.size; i++) {
         Heredoc *heredoc = array_get(&scanner->heredocs, i);
-        if (heredoc->started) {
-            continue;
-        }
-        if (heredoc->deferred) {
+        if (!heredoc->started && heredoc->depth == depth) {
             return (int32_t)i;
         }
-        if (next < 0 && heredoc->depth == depth) {
-            next = (int32_t)i;
-        }
     }
-    return next;
+    return -1;
 }
 
 // An entry without a delimiter belongs to an operator whose delimiter was rejected.
@@ -421,7 +380,7 @@ static void drop_unstarted_heredocs_at_depth(Scanner *scanner) {
     uint16_t depth = current_depth(scanner);
     for (uint32_t i = scanner->heredocs.size; i > 0; i--) {
         Heredoc *heredoc = array_get(&scanner->heredocs, i - 1);
-        if (!heredoc->started && !heredoc->deferred && heredoc->depth == depth) {
+        if (!heredoc->started && heredoc->depth == depth) {
             remove_heredoc(scanner, i - 1);
         }
     }
@@ -432,7 +391,7 @@ static void discard_unstarted_heredocs(Scanner *scanner) {
     uint16_t depth = current_depth(scanner);
     for (uint32_t i = scanner->heredocs.size; i > 0; i--) {
         Heredoc *heredoc = array_get(&scanner->heredocs, i - 1);
-        if (!heredoc->started && !heredoc->deferred && heredoc->depth > depth) {
+        if (!heredoc->started && heredoc->depth > depth) {
             remove_heredoc(scanner, i - 1);
         }
     }
@@ -443,126 +402,6 @@ static void remove_heredoc(Scanner *scanner, uint32_t index) {
     if (scanner->heredocs.size == 0) {
         array_clear(&scanner->heredoc_delimiters);
     }
-}
-
-typedef enum { LINE_CONTINUES_BODY, LINE_ENDS_BODY, LINE_ENDS_AT_CLOSER } LineEnd;
-
-static bool deferred_body_ends_at_closer_line(Scanner *scanner, TSLexer *lexer);
-static void skip_closer_line_remainder(const Scanner *scanner, TSLexer *lexer);
-static LineEnd scan_deferred_body_line(const Scanner *scanner, TSLexer *lexer, const Heredoc *heredoc);
-static uint32_t match_deferred_delimiter_prefix(const Scanner *scanner, TSLexer *lexer, const Heredoc *heredoc);
-
-// Ends a body at a line that holds the substitution's `)`. Like bash, the bodies still queued on the line
-// that began this one are then read right after that line, and the rest of the line is read without its
-// line continuations unless the delimiter was quoted. If one of those bodies also ends at a line holding a `)`,
-// bash reads the rest of that line before the rest of this one, which then runs as a separate command, so a
-// terminator is owed after the `)`.
-static void end_heredoc_at_closer_line(Scanner *scanner, TSLexer *lexer, uint32_t index) {
-    Heredoc *ended = array_get(&scanner->heredocs, index);
-    scanner->joined_line = !ended->is_raw;
-    for (uint32_t i = 0; i < scanner->heredocs.size; i++) {
-        Heredoc *heredoc = array_get(&scanner->heredocs, i);
-        if (!heredoc->started && heredoc->depth == ended->depth) {
-            heredoc->deferred = true;
-        }
-    }
-    // The deferred bodies are read after the `)`, in the enclosing substitution.
-    bool in_parenthesized = scanner->closers.size > 1 &&
-                            substitution_closer(*array_get(&scanner->closers, scanner->closers.size - 2)) == ')';
-    scanner->terminator_owed_closers =
-        in_parenthesized && deferred_body_ends_at_closer_line(scanner, lexer) ? (uint16_t)scanner->closers.size : 0;
-    remove_heredoc(scanner, index);
-}
-
-// Looks from the rest of the line that ended a body at the substitution's `)` through the deferred bodies after
-// it, and reports whether one of them ends at a line holding a `)`.
-static bool deferred_body_ends_at_closer_line(Scanner *scanner, TSLexer *lexer) {
-    skip_closer_line_remainder(scanner, lexer);
-    for (uint32_t i = 0; i < scanner->heredocs.size; i++) {
-        Heredoc *heredoc = array_get(&scanner->heredocs, i);
-        if (!heredoc->deferred || heredoc->started) {
-            continue;
-        }
-        for (;;) {
-            if (at_eof(lexer)) {
-                return false;
-            }
-            advance(lexer);
-            LineEnd end = scan_deferred_body_line(scanner, lexer, heredoc);
-            if (end == LINE_ENDS_AT_CLOSER) {
-                return true;
-            }
-            if (end == LINE_ENDS_BODY) {
-                break;
-            }
-        }
-    }
-    return false;
-}
-
-static void skip_closer_line_remainder(const Scanner *scanner, TSLexer *lexer) {
-    while (!at_eof(lexer) && lexer->lookahead != '\n') {
-        bool backslash = lexer->lookahead == '\\';
-        advance(lexer);
-        if (backslash && scanner->joined_line && lexer->lookahead == '\n') {
-            advance(lexer);
-        }
-    }
-}
-
-// Reads a line of a deferred body in a substitution up to its newline, and reports whether, as in
-// `scan_heredoc_content`, it is the delimiter line or a line starting with the delimiter and holding a `)`.
-static LineEnd scan_deferred_body_line(const Scanner *scanner, TSLexer *lexer, const Heredoc *heredoc) {
-    bool prefix = match_deferred_delimiter_prefix(scanner, lexer, heredoc) == heredoc->delimiter_length;
-    if (prefix && (lexer->lookahead == '\n' || at_eof(lexer))) {
-        return LINE_ENDS_BODY;
-    }
-    bool closer = false;
-    while (!at_eof(lexer) && lexer->lookahead != '\n') {
-        closer = closer || lexer->lookahead == ')';
-        bool backslash = lexer->lookahead == '\\' && !heredoc->is_raw;
-        advance(lexer);
-        if (backslash && !at_eof(lexer)) {
-            closer = closer || (prefix && lexer->lookahead == ')');
-            advance(lexer);
-        }
-    }
-    return prefix && closer && heredoc->delimiter_length > 0 ? LINE_ENDS_AT_CLOSER : LINE_CONTINUES_BODY;
-}
-
-static uint32_t match_deferred_delimiter_prefix(const Scanner *scanner, TSLexer *lexer, const Heredoc *heredoc) {
-    const int32_t *delimiter = heredoc_delimiter(scanner, heredoc);
-    uint32_t matched = 0;
-    for (;;) {
-        if (matched == 0 && heredoc->allows_indent && lexer->lookahead == '\t') {
-            advance(lexer);
-        } else if (lexer->lookahead == '\\' && !heredoc->is_raw) {
-            advance(lexer);
-            if (lexer->lookahead != '\n') {
-                break;
-            }
-            advance(lexer);
-        } else if (matched < heredoc->delimiter_length && !at_eof(lexer) && lexer->lookahead != '\n' &&
-                   lexer->lookahead == delimiter[matched]) {
-            advance(lexer);
-            matched++;
-        } else {
-            break;
-        }
-    }
-    return matched;
-}
-
-// Whether a deferred body waits for the end of the line that ended a body at the substitution's `)`. That
-// line ends at its first newline even after a backslash or inside quotes, unless it is joined.
-static bool awaits_deferred_body(Scanner *scanner) {
-    for (uint32_t i = 0; i < scanner->heredocs.size; i++) {
-        Heredoc *heredoc = array_get(&scanner->heredocs, i);
-        if (heredoc->deferred && !heredoc->started) {
-            return true;
-        }
-    }
-    return false;
 }
 
 static bool skip_parenthesized(TSLexer *lexer);
@@ -599,9 +438,7 @@ static bool scan_substitution_start_after_dollar(Scanner *scanner, TSLexer *lexe
 static bool scan_heredoc_content(Scanner *scanner, TSLexer *lexer, uint32_t index, bool at_line_start, const bool *valid_symbols) {
     Heredoc *heredoc = array_get(&scanner->heredocs, index);
     const int32_t *delimiter = heredoc_delimiter(scanner, heredoc);
-    // Bash reads a deferred body from the input after its line, never from the text of backquotes that the
-    // line opened, so a backquote in it is literal.
-    bool in_backquotes = scanner->backtick_depth > 0 && !heredoc->deferred;
+    bool in_backquotes = scanner->backtick_depth > 0;
     bool did_advance = false;
 
     for (;;) {
@@ -678,11 +515,7 @@ static bool scan_heredoc_content(Scanner *scanner, TSLexer *lexer, uint32_t inde
                 scanner->heredoc_line_start = !consumed && matched == 0;
                 lexer->result_symbol = HEREDOC_END;
                 scanner->terminator_owed = lexer->lookahead == '}';
-                if (in_parenthesized && lexer->lookahead == ')') {
-                    end_heredoc_at_closer_line(scanner, lexer, index);
-                } else {
-                    remove_heredoc(scanner, index);
-                }
+                remove_heredoc(scanner, index);
                 return true;
             }
             if (prefix_marked) {
@@ -698,7 +531,7 @@ static bool scan_heredoc_content(Scanner *scanner, TSLexer *lexer, uint32_t inde
                 if (escaped_after_prefix == ')' || lexer->lookahead == ')') {
                     lexer->result_symbol = HEREDOC_END;
                     scanner->terminator_owed = true;
-                    end_heredoc_at_closer_line(scanner, lexer, index);
+                    remove_heredoc(scanner, index);
                 } else {
                     lexer->result_symbol = HEREDOC_CONTENT;
                 }
@@ -724,7 +557,6 @@ static bool scan_heredoc_content(Scanner *scanner, TSLexer *lexer, uint32_t inde
                 advance(lexer);
                 did_advance = true;
                 at_line_start = true;
-                scanner->joined_line = false;
                 break;
             case '\\':
                 advance(lexer);
@@ -920,16 +752,11 @@ static void scan_quoted_heredoc_delimiter(Scanner *scanner, TSLexer *lexer, int3
         *quote = 0;
         return;
     }
-    if (c == '\\' && (scanner->joined_line || *quote == '"') && lexer->lookahead == '\n') {
+    if (c == '\\' && *quote == '"' && lexer->lookahead == '\n') {
         advance(lexer);
         return;
     }
-    if (scanner->joined_line && *quote == '\'' && !ansi_c && c == '\\' && lexer->lookahead != '\'' && !at_eof(lexer)) {
-        // The character after a backslash is kept as it is, so it cannot begin a line continuation.
-        array_push(&scanner->heredoc_delimiters, c);
-        c = lexer->lookahead;
-        advance(lexer);
-    } else if (ansi_c && c == '\\') {
+    if (ansi_c && c == '\\') {
         if (!at_eof(lexer)) {
             push_ansi_c_escape(lexer, &scanner->heredoc_delimiters);
         }
@@ -1018,14 +845,14 @@ static bool scan_heredoc_arrow(Scanner *scanner, TSLexer *lexer, const bool *val
     return scan_heredoc_arrow_after_first(scanner, lexer, valid_symbols);
 }
 
-static bool scan_regex_start(Scanner *scanner, TSLexer *lexer);
+static bool scan_regex_start(TSLexer *lexer);
 
 // The literal text of the right side of `=~`, which, like bash, reads `(` and `|` as regex characters
 // and a parenthesized group, blanks and metacharacters included, as part of the word up to its matching
 // `)`. Quotes and expansions are separate parts, so the group depth is kept for the text after them.
 static bool scan_regex(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
     uint32_t depth = scanner->regex_depth;
-    bool did_advance = depth == 0 && scan_regex_start(scanner, lexer);
+    bool did_advance = depth == 0 && scan_regex_start(lexer);
     for (;;) {
         lexer->mark_end(lexer);
         if (at_eof(lexer)) {
@@ -1036,15 +863,7 @@ static bool scan_regex(Scanner *scanner, TSLexer *lexer, const bool *valid_symbo
             (depth == 0 && (is_separator(c) || c == '&' || c == ';' || c == ')'))) {
             break;
         }
-        // A deferred body starts at the newline that ends the line, even inside a group.
-        if (c == '\n' && awaits_deferred_body(scanner)) {
-            break;
-        }
         advance(lexer);
-        if (c == '\\' && lexer->lookahead == '\n' && !scanner->joined_line && awaits_deferred_body(scanner)) {
-            // The newline ends the line, after which a deferred body starts; a concatenation splits it.
-            break;
-        }
         if (c == '$' || c == '<' || c == '>') {
             int32_t next = lexer->lookahead;
             bool starts_part = c == '$' ? starts_quoted_expansion(next) || next == '\'' || next == '"' : next == '(';
@@ -1064,8 +883,6 @@ static bool scan_regex(Scanner *scanner, TSLexer *lexer, const bool *valid_symbo
             depth++;
         } else if (c == ')') {
             depth--;
-        } else if (c == '\n') {
-            scanner->joined_line = false;
         }
         did_advance = true;
     }
@@ -1079,13 +896,13 @@ static bool scan_regex(Scanner *scanner, TSLexer *lexer, const bool *valid_symbo
 
 // Skips the blanks and line continuations before a regex. Returns whether the backslash that ended them
 // escapes a character, which is then read as the start of the regex.
-static bool scan_regex_start(Scanner *scanner, TSLexer *lexer) {
+static bool scan_regex_start(TSLexer *lexer) {
     for (;;) {
         if (is_blank(lexer->lookahead)) {
             skip(lexer);
             continue;
         }
-        if (lexer->lookahead != '\\' || awaits_deferred_body(scanner)) {
+        if (lexer->lookahead != '\\') {
             return false;
         }
         advance(lexer);
@@ -1102,22 +919,20 @@ static bool scan_regex_start(Scanner *scanner, TSLexer *lexer) {
 
 typedef enum { STRING_CONTINUE, STRING_STOP, STRING_EMIT } StringStep;
 
-static StringStep step_string_special(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols, bool line_breaks,
-                                      bool *did_advance);
-static StringStep step_string_backslash(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols, bool line_breaks,
+static StringStep step_string_backslash(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols,
                                         bool *did_advance);
 static StringStep step_string_dollar(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols, bool *did_advance);
 
 static bool scan_string_content(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
-    bool line_breaks = !scanner->joined_line && awaits_deferred_body(scanner);
     bool did_advance = false;
     for (;;) {
         int32_t c = lexer->lookahead;
         if (at_eof(lexer) || c == '"' || c == '`') {
             break;
         }
-        if (c == '\n' || c == '\\' || c == '$') {
-            StringStep step = step_string_special(scanner, lexer, valid_symbols, line_breaks, &did_advance);
+        if (c == '\\' || c == '$') {
+            StringStep step = c == '$' ? step_string_dollar(scanner, lexer, valid_symbols, &did_advance)
+                                       : step_string_backslash(scanner, lexer, valid_symbols, &did_advance);
             if (step != STRING_CONTINUE) {
                 return step == STRING_EMIT;
             }
@@ -1133,32 +948,9 @@ static bool scan_string_content(Scanner *scanner, TSLexer *lexer, const bool *va
     return did_advance;
 }
 
-static StringStep step_string_special(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols, bool line_breaks,
-                                      bool *did_advance) {
-    int32_t c = lexer->lookahead;
-    if (c == '\\') {
-        return step_string_backslash(scanner, lexer, valid_symbols, line_breaks, did_advance);
-    }
-    if (c == '$') {
-        return step_string_dollar(scanner, lexer, valid_symbols, did_advance);
-    }
-    if (scanner->joined_line || line_breaks) {
-        // A deferred body starts right before the newline that ends the line.
-        if (*did_advance) {
-            lexer->mark_end(lexer);
-            lexer->result_symbol = STRING_CONTENT;
-            return STRING_EMIT;
-        }
-        scanner->joined_line = false;
-    }
-    advance(lexer);
-    *did_advance = true;
-    return STRING_CONTINUE;
-}
-
-static StringStep step_string_backslash(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols, bool line_breaks,
+static StringStep step_string_backslash(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols,
                                         bool *did_advance) {
-    BackquotedRun run = read_string_backslashes(scanner, lexer, line_breaks, *did_advance);
+    BackquotedRun run = read_string_backslashes(scanner, lexer, *did_advance);
     if (run == TEXT_ENDS_AT_RUN) {
         return finish_backquote_escape(lexer, valid_symbols) ? STRING_EMIT : STRING_STOP;
     }
@@ -1575,16 +1367,6 @@ static bool consume_further_word_continuations(TSLexer *lexer, enum TokenType co
     return false;
 }
 
-// Ends a line continuation's token at its backslash, since its newline ends the line after which a deferred
-// body starts; the newline is read after the body.
-static void split_continuation(Scanner *scanner, TSLexer *lexer, bool in_word, bool in_regex) {
-    lexer->mark_end(lexer);
-    scanner->split_continuation = true;
-    scanner->split_continuation_in_word = in_word;
-    scanner->split_continuation_in_regex = in_regex;
-    lexer->result_symbol = LINE_CONTINUATION;
-}
-
 // After `$`, a bare dollar sign unless it begins an expansion or a quote.
 static bool finish_bare_dollar(TSLexer *lexer) {
     lexer->mark_end(lexer);
@@ -1593,59 +1375,7 @@ static bool finish_bare_dollar(TSLexer *lexer) {
     return at_eof(lexer) || !(starts_quoted_expansion(c) || c == '\'' || c == '"');
 }
 
-static StringStep step_closer_line_string_char(Scanner *scanner, TSLexer *lexer, int32_t c, bool ansi_c,
-                                               bool *line_open, bool did_advance);
-
-// The text of a single-quoted string on a line that ended a body at the substitution's `)`. Where the line
-// is joined, the text is split at its line continuations, which are tokens of their own, and, as when bash
-// joins the line, the character after any other backslash is kept with it; in a raw string that backslash
-// is literal, so a quote after it still ends the string. The text also ends before the newline that ends
-// the line, where a deferred body starts.
-static bool scan_closer_line_string_content(Scanner *scanner, TSLexer *lexer, bool ansi_c) {
-    bool line_open = scanner->joined_line || awaits_deferred_body(scanner);
-    bool did_advance = scanner->closer_line_string_opened;
-    scanner->closer_line_string_opened = false;
-    for (;;) {
-        lexer->mark_end(lexer);
-        int32_t c = lexer->lookahead;
-        if (at_eof(lexer) || c == '\'' || (c == '\n' && line_open && did_advance)) {
-            break;
-        }
-        StringStep step = step_closer_line_string_char(scanner, lexer, c, ansi_c, &line_open, did_advance);
-        if (step == STRING_EMIT) {
-            return true;
-        }
-        if (step == STRING_STOP) {
-            break;
-        }
-        did_advance = true;
-    }
-    lexer->result_symbol = ansi_c ? CLOSER_LINE_ANSI_C_STRING_CONTENT : CLOSER_LINE_RAW_STRING_CONTENT;
-    return did_advance;
-}
-
-static StringStep step_closer_line_string_char(Scanner *scanner, TSLexer *lexer, int32_t c, bool ansi_c,
-                                               bool *line_open, bool did_advance) {
-    advance(lexer);
-    if (c == '\\' && scanner->joined_line && lexer->lookahead == '\n') {
-        if (did_advance) {
-            return STRING_STOP;
-        }
-        advance(lexer);
-        lexer->mark_end(lexer);
-        lexer->result_symbol = LINE_CONTINUATION;
-        return STRING_EMIT;
-    }
-    if (c == '\\' && !at_eof(lexer) && lexer->lookahead != '\n' && (ansi_c || lexer->lookahead != '\'')) {
-        advance(lexer);
-    } else if (c == '\n') {
-        scanner->joined_line = false;
-        *line_open = false;
-    }
-    return STRING_CONTINUE;
-}
-
-static bool scan_comment(TSLexer *lexer, bool backquotes);
+static bool scan_backtick_comment(TSLexer *lexer);
 static bool close_backtick(Scanner *scanner, TSLexer *lexer);
 static bool can_start_redirect_destination(TSLexer *lexer);
 
@@ -1725,7 +1455,7 @@ static BackquotedRun scan_named_descriptor_backslash(Scanner *scanner, TSLexer *
         return read_word_backslashes(scanner, lexer, 0, rewritten);
     }
     advance(lexer);
-    if (lexer->lookahead == '\n' && (scanner->joined_line || !awaits_deferred_body(scanner))) {
+    if (lexer->lookahead == '\n') {
         advance(lexer);
         *joined = true;
         return TEXT_CONTINUED;
@@ -1870,35 +1600,24 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
 
     if (scanner->heredocs.size > 0) {
         int32_t next = next_heredoc_index(scanner);
-        // Only another deferred body starts at the newline of a split line continuation.
-        bool deferred = next >= 0 && array_get(&scanner->heredocs, next)->deferred;
-        // A deferred body starts at the end of its line even inside the body of an enclosing heredoc, but
-        // the deferred bodies of one line follow one another.
         int32_t active = active_heredoc_index(scanner);
         if (active >= 0 && (valid_symbols[HEREDOC_CONTENT] || valid_symbols[HEREDOC_END]) &&
-            !(deferred && !array_get(&scanner->heredocs, active)->deferred && lexer->lookahead == '\n' &&
-              valid_symbols[HEREDOC_BODY_START]) &&
             !(lexer->lookahead == '`' && !array_get(&scanner->heredocs, active)->is_raw &&
               scanner->backtick_depth == 0)) {
             return scan_heredoc_content(scanner, lexer, (uint32_t)active, heredoc_line_start, valid_symbols);
         }
-        // A newline inside a string is part of it, so bodies start only outside strings, except for a
-        // deferred body, which bash reads right after its line wherever that line ends.
-        bool in_quotes = valid_symbols[STRING_CONTENT] || valid_symbols[CLOSER_LINE_RAW_STRING_CONTENT] ||
-                         valid_symbols[CLOSER_LINE_ANSI_C_STRING_CONTENT];
-        if (next >= 0 && valid_symbols[HEREDOC_BODY_START] && (!in_regex_group || deferred) &&
-            (deferred || (!in_quotes && !scanner->split_continuation))) {
-            while (is_blank(lexer->lookahead) && !in_quotes) {
+        // A newline inside a string is part of it, so bodies start only outside strings.
+        if (next >= 0 && valid_symbols[HEREDOC_BODY_START] && !in_regex_group && !valid_symbols[STRING_CONTENT]) {
+            while (is_blank(lexer->lookahead)) {
                 skip(lexer);
             }
             if (lexer->lookahead == '\n') {
                 // The line's heredocs cannot be located once one of them was rejected, so none gets a
                 // body; scanning continues so that the change is kept with the token found below.
-                if (is_rejected(array_get(&scanner->heredocs, next)) && !deferred) {
+                if (is_rejected(array_get(&scanner->heredocs, next))) {
                     drop_unstarted_heredocs_at_depth(scanner);
                 } else {
                     array_get(&scanner->heredocs, next)->started = true;
-                    scanner->joined_line = false;
                     lexer->result_symbol = HEREDOC_BODY_START;
                     return true;
                 }
@@ -1920,25 +1639,8 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
     enum TokenType concat = regex ? REGEX_CONCAT : CONCAT;
     bool can_concat = valid_symbols[CONCAT] || regex;
 
-    if (scanner->split_continuation && lexer->lookahead == '\n') {
-        scanner->split_continuation = false;
-        advance(lexer);
-        lexer->mark_end(lexer);
-        if (scanner->split_continuation_in_word) {
-            bool in_regex = scanner->split_continuation_in_regex;
-            return finish_word_continuations(scanner, lexer, in_regex ? REGEX_CONCAT : CONCAT, in_regex);
-        }
-        scanner->after_line_break = true;
-        lexer->result_symbol = LINE_CONTINUATION;
-        return true;
-    }
-
     if (valid_symbols[STRING_CONTENT] && lexer->lookahead != '`') {
         return scan_string_content(scanner, lexer, valid_symbols);
-    }
-
-    if (valid_symbols[CLOSER_LINE_RAW_STRING_CONTENT] || valid_symbols[CLOSER_LINE_ANSI_C_STRING_CONTENT]) {
-        return scan_closer_line_string_content(scanner, lexer, valid_symbols[CLOSER_LINE_ANSI_C_STRING_CONTENT]);
     }
 
     if (valid_symbols[HEREDOC_START] && scanner->heredocs.size > 0) {
@@ -1984,9 +1686,8 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
                 lexer->result_symbol = LINE_CONTINUATION;
                 return true;
             }
-            if (scanner->backtick_depth > 0 && !regex &&
-                (scanner->joined_line || !awaits_deferred_body(scanner))) {
-                BackquotedBackslashes run = read_backquoted_run(scanner, lexer, 1, true, false);
+            if (scanner->backtick_depth > 0 && !regex) {
+                BackquotedBackslashes run = read_backquoted_run(scanner, lexer, 1, false);
                 if (run.joined && run.empty) {
                     lexer->mark_end(lexer);
                     return finish_word_continuations(scanner, lexer, concat, false);
@@ -1996,10 +1697,6 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
             }
             if (lexer->lookahead != '\n') {
                 lexer->result_symbol = concat;
-                return true;
-            }
-            if (!scanner->joined_line && awaits_deferred_body(scanner)) {
-                split_continuation(scanner, lexer, true, regex);
                 return true;
             }
             advance(lexer);
@@ -2032,68 +1729,8 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
         }
     }
 
-    // The rest of a line that ended a body at the substitution's `)` scans its single-quoted strings itself,
-    // to remove their line continuations where the line is joined, and to end the line inside them. Inside
-    // backquotes, the next backquote ends a quote, as handled below, but a newline still ends the line.
-    if ((scanner->joined_line || awaits_deferred_body(scanner)) && !error_recovery) {
-        while (is_blank(lexer->lookahead) && !in_regex_group) {
-            skip(lexer);
-        }
-        if (lexer->lookahead == '\n' && scanner->joined_line && !in_regex_group) {
-            // The joined line ends here; a token is returned even where the newline is only whitespace,
-            // so that the line's end is kept.
-            advance(lexer);
-            lexer->mark_end(lexer);
-            scanner->joined_line = false;
-            lexer->result_symbol = valid_symbols[NEWLINE] ? NEWLINE : LINE_CONTINUATION;
-            return true;
-        }
-    }
-    if ((scanner->joined_line || awaits_deferred_body(scanner)) && scanner->backtick_depth == 0 && !error_recovery) {
-        if (lexer->lookahead == '\'' && valid_symbols[CLOSER_LINE_RAW_STRING_START]) {
-            advance(lexer);
-            lexer->mark_end(lexer);
-            scanner->closer_line_string_opened = true;
-            lexer->result_symbol = CLOSER_LINE_RAW_STRING_START;
-            return true;
-        }
-        // A `#` begins a word, and so a comment, after a blank, where a command may start (as after `;` or `(`),
-        // or where no word part may follow (as after `(x)` in `(x)#c`); right after a word part it continues the word.
-        bool in_word = valid_symbols[BARE_DOLLAR] && !valid_symbols[VARIABLE_NAME];
-        if (lexer->lookahead == '#' && (is_blank(first) || !in_word) && scanner->joined_line &&
-            valid_symbols[JOINED_COMMENT]) {
-            return scan_comment(lexer, false);
-        }
-        // A regex reads `$` as text unless it begins a part, so it looks for `$'` itself.
-        if (lexer->lookahead == '$' && valid_symbols[CLOSER_LINE_ANSI_C_STRING_START] && !valid_symbols[REGEX]) {
-            lexer->mark_end(lexer);
-            advance(lexer);
-            if (lexer->lookahead == '(' &&
-                (valid_symbols[COMMAND_SUBSTITUTION_START] || valid_symbols[ARITHMETIC_SUBSTITUTION_START])) {
-                return scan_substitution_start_after_dollar(scanner, lexer, valid_symbols);
-            }
-            if (lexer->lookahead == '\'') {
-                advance(lexer);
-                lexer->mark_end(lexer);
-                scanner->closer_line_string_opened = true;
-                lexer->result_symbol = CLOSER_LINE_ANSI_C_STRING_START;
-                return true;
-            }
-            return valid_symbols[BARE_DOLLAR] && finish_bare_dollar(lexer);
-        }
-    }
-
     if (valid_symbols[REGEX]) {
         if (scan_regex(scanner, lexer, valid_symbols)) {
-            return true;
-        }
-        // Having found no text, the scan stopped before a quote, or after the `$` of `$'`.
-        if ((scanner->joined_line || awaits_deferred_body(scanner)) && scanner->backtick_depth == 0 &&
-            lexer->lookahead == '\'' && valid_symbols[CLOSER_LINE_ANSI_C_STRING_START]) {
-            advance(lexer);
-            lexer->mark_end(lexer);
-            scanner->closer_line_string_opened = true;
-            lexer->result_symbol = CLOSER_LINE_ANSI_C_STRING_START;
             return true;
         }
         // Backquotes are the only other part that the scanner opens.
@@ -2120,10 +1757,6 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
             // after one; a backslash escaping a word's first character can only start an extglob prefix
             // (`\foo@($x)`), and the word token handles it otherwise.
             advance(lexer);
-            if (lexer->lookahead == '\n' && !scanner->joined_line && awaits_deferred_body(scanner)) {
-                split_continuation(scanner, lexer, false, false);
-                return true;
-            }
             if (lexer->lookahead == '\n' || at_eof(lexer)) {
                 advance(lexer);
                 lexer->mark_end(lexer);
@@ -2155,7 +1788,7 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
     if (!error_recovery && scanner->backtick_depth > 0 && valid_symbols[BACKTICK_COMMENT] &&
         (valid_symbols[BACKTICK_COMMENT_BOUNDARY] || valid_symbols[BACKTICK_CLOSE]) && lexer->lookahead == '#' &&
         (is_blank(first) || !in_word || (after_line_break && lexer->get_column(lexer) == 0))) {
-        return scan_comment(lexer, true);
+        return scan_backtick_comment(lexer);
     }
 
     // Each closer has its own marker, so a `]` or `}` argument inside `$( )` does not end it.
@@ -2164,11 +1797,6 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
                          : valid_symbols[BRACKET_SUBSTITUTION_END] && lexer->lookahead == ']' ? BRACKET_SUBSTITUTION_END
                                                                                               : ERROR_RECOVERY;
     if (end != ERROR_RECOVERY) {
-        // A substitution nested in the rest of the closing line (`EOF $(y)) c`) closes before the owed one.
-        if (scanner->terminator_owed_closers > 0 && scanner->terminator_owed_closers >= scanner->closers.size) {
-            scanner->terminator_owed = scanner->terminator_owed_closers == scanner->closers.size;
-            scanner->terminator_owed_closers = 0;
-        }
         if (scanner->closers.size > 0) {
             array_pop(&scanner->closers);
             scanner->regex_depth = array_pop(&scanner->closer_regex_depths);
@@ -2185,10 +1813,7 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
     if (scanner->backtick_depth > 0 && lexer->lookahead == '\'') {
         advance(lexer);
         lexer->mark_end(lexer);
-        // A deferred body starts at the newline that ends the line, so what follows it is read later.
-        bool breaks_line = awaits_deferred_body(scanner) && valid_symbols[CLOSER_LINE_RAW_STRING_START];
-        while (!at_eof(lexer) && lexer->lookahead != '\'' && lexer->lookahead != '`' &&
-               !(breaks_line && lexer->lookahead == '\n')) {
+        while (!at_eof(lexer) && lexer->lookahead != '\'' && lexer->lookahead != '`') {
             // A backslash escapes a backquote or a backslash for finding the end of the backquotes; the
             // quote itself stays literal, so `'\'` still ends at its second quote.
             bool backslash = lexer->lookahead == '\\';
@@ -2198,13 +1823,6 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
             }
         }
         if (lexer->lookahead != '`') {
-            // A quote that the backquotes do not cut short scans its text itself where a deferred body may
-            // start inside it.
-            if (!at_eof(lexer) && breaks_line) {
-                scanner->closer_line_string_opened = true;
-                lexer->result_symbol = CLOSER_LINE_RAW_STRING_START;
-                return true;
-            }
             return false;
         }
         if (valid_symbols[BACKTICK_CLOSE]) {
@@ -2308,14 +1926,10 @@ static void deserialize_heredocs(Scanner *scanner, const char *buffer, unsigned 
 
 unsigned tree_sitter_bash_external_scanner_serialize(void *payload, char *buffer) {
     Scanner *scanner = (Scanner *)payload;
-    uint8_t flags = (uint8_t)(scanner->terminator_owed | scanner->after_line_break << 1 | scanner->joined_line << 2 |
-                              scanner->split_continuation << 3 | scanner->split_continuation_in_word << 4 |
-                              scanner->split_continuation_in_regex << 5 | scanner->closer_line_string_opened << 6 |
-                              scanner->heredoc_line_start << 7);
+    uint8_t flags = (uint8_t)(scanner->terminator_owed | scanner->after_line_break << 1 | scanner->heredoc_line_start << 2);
     uint8_t sections = (scanner->backtick_depth > 0 ? SECTION_BACKTICK : 0) |
                        (scanner->backtick_in_string ? SECTION_BACKTICK_IN_STRING : 0) |
                        (scanner->separate_escape_column != 0 ? SECTION_SEPARATE_ESCAPE : 0) |
-                       (scanner->terminator_owed_closers != 0 ? SECTION_OWED_CLOSERS : 0) |
                        (scanner->regex_depth != 0 ? SECTION_REGEX_DEPTH : 0) |
                        (scanner->closers.size > 0 ? SECTION_CLOSERS : 0) |
                        (scanner->heredocs.size > 0 ? SECTION_HEREDOCS : 0);
@@ -2331,9 +1945,6 @@ unsigned tree_sitter_bash_external_scanner_serialize(void *payload, char *buffer
     }
     if (sections & SECTION_SEPARATE_ESCAPE) {
         write_bytes(buffer, &size, &scanner->separate_escape_column, sizeof(scanner->separate_escape_column));
-    }
-    if (sections & SECTION_OWED_CLOSERS) {
-        write_bytes(buffer, &size, &scanner->terminator_owed_closers, sizeof(scanner->terminator_owed_closers));
     }
     if (sections & SECTION_REGEX_DEPTH) {
         write_bytes(buffer, &size, &scanner->regex_depth, sizeof(scanner->regex_depth));
@@ -2354,7 +1965,7 @@ static unsigned serialize_heredocs(Scanner *scanner, char *buffer, unsigned size
         const int32_t *delimiter = heredoc_delimiter(scanner, heredoc);
         buffer[size++] = (char)heredoc->is_raw;
         buffer[size++] = (char)heredoc->allows_indent;
-        buffer[size++] = (char)(heredoc->started | heredoc->deferred << 1);
+        buffer[size++] = (char)heredoc->started;
         write_bytes(buffer, &size, &heredoc->depth, sizeof(heredoc->depth));
         write_bytes(buffer, &size, &heredoc->delimiter_length, sizeof(heredoc->delimiter_length));
         for (uint16_t j = 0; j < heredoc->delimiter_length; j++) {
@@ -2379,12 +1990,7 @@ void tree_sitter_bash_external_scanner_deserialize(void *payload, const char *bu
     uint8_t sections = (uint8_t)buffer[1];
     scanner->terminator_owed = (flags & 1) != 0;
     scanner->after_line_break = (flags & 2) != 0;
-    scanner->joined_line = (flags & 4) != 0;
-    scanner->split_continuation = (flags & 8) != 0;
-    scanner->split_continuation_in_word = (flags & 16) != 0;
-    scanner->split_continuation_in_regex = (flags & 32) != 0;
-    scanner->closer_line_string_opened = (flags & 64) != 0;
-    scanner->heredoc_line_start = (flags & 128) != 0;
+    scanner->heredoc_line_start = (flags & 4) != 0;
     scanner->backtick_depth = (sections & SECTION_BACKTICK) != 0;
     scanner->backtick_in_string = (sections & SECTION_BACKTICK_IN_STRING) != 0;
     unsigned size = 2;
@@ -2407,10 +2013,6 @@ static bool deserialize_scalars(Scanner *scanner, uint8_t sections, const char *
     }
     if ((sections & SECTION_SEPARATE_ESCAPE) &&
         !read_bytes(&scanner->separate_escape_column, sizeof(scanner->separate_escape_column), buffer, length, size)) {
-        return false;
-    }
-    if ((sections & SECTION_OWED_CLOSERS) &&
-        !read_bytes(&scanner->terminator_owed_closers, sizeof(scanner->terminator_owed_closers), buffer, length, size)) {
         return false;
     }
     return !(sections & SECTION_REGEX_DEPTH) ||
@@ -2453,8 +2055,7 @@ static void deserialize_heredocs(Scanner *scanner, const char *buffer, unsigned 
         Heredoc heredoc = {0};
         heredoc.is_raw = buffer[size++];
         heredoc.allows_indent = buffer[size++];
-        heredoc.started = buffer[size] & 1;
-        heredoc.deferred = (buffer[size++] & 2) != 0;
+        heredoc.started = buffer[size++];
         memcpy(&heredoc.depth, &buffer[size], sizeof(heredoc.depth));
         size += sizeof(heredoc.depth);
         uint16_t delimiter_length;
@@ -2479,8 +2080,8 @@ static void deserialize_heredocs(Scanner *scanner, const char *buffer, unsigned 
     }
 }
 
-static bool scan_comment(TSLexer *lexer, bool backquotes) {
-    while (!at_eof(lexer) && lexer->lookahead != '\n' && (!backquotes || lexer->lookahead != '`')) {
+static bool scan_backtick_comment(TSLexer *lexer) {
+    while (!at_eof(lexer) && lexer->lookahead != '\n' && lexer->lookahead != '`') {
         bool backslash = lexer->lookahead == '\\';
         advance(lexer);
         if (backslash && !at_eof(lexer)) {
@@ -2488,7 +2089,7 @@ static bool scan_comment(TSLexer *lexer, bool backquotes) {
         }
     }
     lexer->mark_end(lexer);
-    lexer->result_symbol = backquotes ? BACKTICK_COMMENT : JOINED_COMMENT;
+    lexer->result_symbol = BACKTICK_COMMENT;
     return true;
 }
 

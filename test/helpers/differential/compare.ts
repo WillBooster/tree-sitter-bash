@@ -190,10 +190,8 @@ function literalValue(node: Node): string | undefined {
         next === '\n' ? '' : next
       );
     }
-    // Split into `string_content` children where bash removes line continuations inside the quotes. A heredoc
-    // body inside the quotes is read before the line after it, and is no part of the word.
     case 'raw_string': {
-      return node.namedChildCount > 0 ? quotedText(node) : node.text.slice(1, -1);
+      return node.text.slice(1, -1);
     }
     case 'string': {
       const parts = new Set(['string_content', 'heredoc_body']);
@@ -203,11 +201,10 @@ function literalValue(node: Node): string | undefined {
       );
     }
     case 'ansi_c_string': {
-      return decodeAnsiC(node.namedChildCount > 0 ? quotedText(node) : node.text.slice(2, -1));
+      return decodeAnsiC(node.text.slice(2, -1));
     }
-    // A deferred heredoc body may split a word where bash removes a line continuation.
     case 'concatenation': {
-      const parts = node.children.filter((child) => child.type !== 'heredoc_body').map((child) => literalValue(child));
+      const parts = node.children.map((child) => literalValue(child));
       return parts.includes(undefined) ? undefined : parts.join('');
     }
     default: {
