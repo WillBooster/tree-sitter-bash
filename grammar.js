@@ -151,12 +151,13 @@ module.exports = grammar({
   ],
 
   // `scan` returns these tokens at a closing character, where no other token of valid input starts except the listed ones:
-  // an empty value (``x=`a=` ``), and the end of a construct nested in the substitution (`$(a=(b))`).
+  // an empty value (``x=`a=` ``), an empty terminator (`$(a)`), and the end of a construct nested in the substitution
+  // (`$(a=(b))`).
   mergeableExternals: () => [
-    { token: sym('_backtick_close'), unless: [sym('_empty_value')] },
+    { token: sym('_backtick_close'), unless: [sym('_empty_value'), sym('_newline')] },
     {
       token: sym('_substitution_end'),
-      unless: [sym('_empty_value'), ...[')', '))', ']'].map((closer) => token.nonkeyword(closer))],
+      unless: [sym('_empty_value'), sym('_newline'), ...[')', '))', ']'].map((closer) => token.nonkeyword(closer))],
     },
   ],
 
@@ -169,17 +170,13 @@ module.exports = grammar({
 
   inline: ($) => [$._sequential_separator, $._terminator, $._command_statement, $._compound_command],
 
-  // Until `;;` or `esac`, a case item's statements may belong to a middle item or to the last one.
-  conflicts: ($) => [[$._statements, $._last_case_item]],
-
   word: ($) => $.word,
 
   rules: {
     program: ($) => optional($._statements),
 
-    _statements: ($) => seq(repeat(seq($._statement, $._terminator)), $._statement, optional($._terminator)),
-
-    _terminated_statements: ($) => repeat1(seq($._statement, $._terminator)),
+    // Where the last statement has no terminator, the scanner returns an empty one.
+    _statements: ($) => repeat1(seq($._statement, $._terminator)),
 
     // A newline is significant only where it can end a statement or a loop header; elsewhere it is whitespace.
     _sequential_separator: () => choice(token.nonkeyword(';'), sym('_newline')),
@@ -424,7 +421,7 @@ module.exports = grammar({
         sym('heredoc_end')
       ),
 
-    compound_statement: ($) => seq(token.nonkeyword('{'), optional($._terminated_statements), token.nonkeyword('}')),
+    compound_statement: ($) => seq(token.nonkeyword('{'), optional($._statements), token.nonkeyword('}')),
 
     subshell: ($) => seq(token.nonkeyword('('), sym('_subshell_start'), $._statements_tail),
 
@@ -502,22 +499,14 @@ module.exports = grammar({
     elif_clause: ($) => seq('elif', $._condition_tail),
 
     _condition_tail: ($) =>
-      seq(
-        field('condition', $._terminated_statements),
-        'then',
-        optional(field('consequence', $._terminated_statements))
-      ),
+      seq(field('condition', $._statements), 'then', optional(field('consequence', $._statements))),
 
-    else_clause: ($) => seq('else', optional($._terminated_statements)),
+    else_clause: ($) => seq('else', optional($._statements)),
 
     while_statement: ($) =>
-      seq(
-        field('keyword', choice('while', 'until')),
-        field('condition', $._terminated_statements),
-        field('body', $.do_group)
-      ),
+      seq(field('keyword', choice('while', 'until')), field('condition', $._statements), field('body', $.do_group)),
 
-    do_group: ($) => seq('do', optional($._terminated_statements), 'done'),
+    do_group: ($) => seq('do', optional($._statements), 'done'),
 
     for_statement: ($) =>
       seq(
@@ -569,7 +558,7 @@ module.exports = grammar({
 
     // Only the last item may omit its terminator, but its statements still end before `esac`, which is
     // otherwise an argument (`a) echo esac`).
-    _last_case_item: ($) => seq($._case_patterns, optional($._terminated_statements)),
+    _last_case_item: ($) => seq($._case_patterns, optional($._statements)),
 
     _case_patterns: ($) =>
       seq(
@@ -850,7 +839,7 @@ module.exports = grammar({
         seq(
           alias(token(/\$\{[ \t\n|]/), '${'),
           sym('_brace_substitution_start'),
-          optional($._terminated_statements),
+          optional($._statements),
           sym('_brace_substitution_end'),
           token.nonkeyword('}')
         ),
