@@ -69,6 +69,8 @@ clone rear https://github.com/rear/rear dce1ab80520f7e33926f9e53bbcf34a276ac0120
   /usr/share/rear/skel/default/etc/scripts/dhcp-setup-functions.sh # GPL-3.0
 clone void-packages https://github.com/void-linux/void-packages 24bf39123fe49e5a623c6d3e85d093c1e63f839f \
   /srcpkgs/acpid/files/handler.sh # BSD-2-Clause
+clone mfem https://github.com/mfem/mfem 4cd8e52a89d91f0c869521fe97d214309cd181c1 \
+  /config/sample-runs.sh # BSD-3-Clause
 
 files=$(mktemp)
 output=$(mktemp)

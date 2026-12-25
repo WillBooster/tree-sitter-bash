@@ -543,8 +543,22 @@
                       "type": "FIELD",
                       "name": "argument",
                       "content": {
-                        "type": "SYMBOL",
-                        "name": "_argument"
+                        "type": "CHOICE",
+                        "members": [
+                          {
+                            "type": "SYMBOL",
+                            "name": "_argument"
+                          },
+                          {
+                            "type": "ALIAS",
+                            "content": {
+                              "type": "SYMBOL",
+                              "name": "_compound_argument"
+                            },
+                            "named": true,
+                            "value": "concatenation"
+                          }
+                        ]
                       }
                     },
                     {
@@ -566,6 +580,75 @@
               "type": "SYMBOL",
               "name": "_command_prefix"
             }
+          }
+        ]
+      }
+    },
+    "_compound_argument": {
+      "type": "PREC_RIGHT",
+      "value": 0,
+      "content": {
+        "type": "SEQ",
+        "members": [
+          {
+            "type": "ALIAS",
+            "content": {
+              "type": "SYMBOL",
+              "name": "_extglob_prefix"
+            },
+            "named": true,
+            "value": "word"
+          },
+          {
+            "type": "SYMBOL",
+            "name": "array"
+          },
+          {
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "REPEAT1",
+                "content": {
+                  "type": "SEQ",
+                  "members": [
+                    {
+                      "type": "SYMBOL",
+                      "name": "_concat"
+                    },
+                    {
+                      "type": "CHOICE",
+                      "members": [
+                        {
+                          "type": "SYMBOL",
+                          "name": "_word_part"
+                        },
+                        {
+                          "type": "ALIAS",
+                          "content": {
+                            "type": "SYMBOL",
+                            "name": "_hash_word"
+                          },
+                          "named": true,
+                          "value": "word"
+                        },
+                        {
+                          "type": "ALIAS",
+                          "content": {
+                            "type": "SYMBOL",
+                            "name": "_negated_extglob_pattern"
+                          },
+                          "named": true,
+                          "value": "extglob_pattern"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "BLANK"
+              }
+            ]
           }
         ]
       }
@@ -1467,15 +1550,15 @@
       "type": "SEQ",
       "members": [
         {
+          "type": "SYMBOL",
+          "name": "_arithmetic_command_start"
+        },
+        {
           "type": "NONKEYWORD_TOKEN",
           "content": {
             "type": "STRING",
             "value": "(("
           }
-        },
-        {
-          "type": "SYMBOL",
-          "name": "_substitution_start"
         },
         {
           "type": "CHOICE",
@@ -2639,8 +2722,43 @@
                   "type": "FIELD",
                   "name": "name",
                   "content": {
-                    "type": "SYMBOL",
-                    "name": "word"
+                    "type": "CHOICE",
+                    "members": [
+                      {
+                        "type": "SYMBOL",
+                        "name": "word"
+                      },
+                      {
+                        "type": "ALIAS",
+                        "content": {
+                          "type": "CHOICE",
+                          "members": [
+                            {
+                              "type": "STRING",
+                              "value": "declare"
+                            },
+                            {
+                              "type": "STRING",
+                              "value": "typeset"
+                            },
+                            {
+                              "type": "STRING",
+                              "value": "export"
+                            },
+                            {
+                              "type": "STRING",
+                              "value": "readonly"
+                            },
+                            {
+                              "type": "STRING",
+                              "value": "local"
+                            }
+                          ]
+                        },
+                        "named": true,
+                        "value": "word"
+                      }
+                    ]
                   }
                 },
                 {
@@ -5656,6 +5774,10 @@
     {
       "type": "SYMBOL",
       "name": "_brace_substitution_end"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_arithmetic_command_start"
     }
   ],
   "inline": [
