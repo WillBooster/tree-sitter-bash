@@ -2139,3 +2139,38 @@ for ((i = 0; i < 4; i++, 'mask <<= 8')); do :; done
       (command
         name: (command_name
           (word))))))
+
+================================================================================
+Expansions that supply an arithmetic operator
+================================================================================
+
+echo $(( $(cat x) $1 step ))
+(( $a $op $b$c ))
+
+--------------------------------------------------------------------------------
+
+(program
+  (command
+    name: (command_name
+      (word))
+    argument: (arithmetic_expansion
+      (binary_expression
+        left: (command_substitution
+          (command
+            name: (command_name
+              (word))
+            argument: (word)))
+        operator: (simple_expansion
+          (special_variable_name))
+        right: (variable_name))))
+  (arithmetic_command
+    (binary_expression
+      left: (simple_expansion
+        (variable_name))
+      operator: (simple_expansion
+        (variable_name))
+      right: (concatenation
+        (simple_expansion
+          (variable_name))
+        (simple_expansion
+          (variable_name))))))

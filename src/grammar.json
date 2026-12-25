@@ -5600,6 +5600,10 @@
                         "type": "STRING",
                         "value": "-"
                       }
+                    },
+                    {
+                      "type": "SYMBOL",
+                      "name": "simple_expansion"
                     }
                   ]
                 }

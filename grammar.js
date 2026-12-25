@@ -1056,7 +1056,9 @@ module.exports = grammar({
           choice(token.nonkeyword('<'), token.nonkeyword('>'), token.nonkeyword('<='), token.nonkeyword('>=')),
         ],
         [PREC.SHIFT, choice(token.nonkeyword('<<'), token.nonkeyword('>>'))],
-        [PREC.ADD, choice(token.nonkeyword('+'), token.nonkeyword('-'))],
+        // Bash expands the expression before it reads the operators, so an expansion may supply one
+        // (`$(( $a $op $b ))`). Only the expanded value has a precedence, so this one is a guess.
+        [PREC.ADD, choice(token.nonkeyword('+'), token.nonkeyword('-'), $.simple_expansion)],
         [PREC.MULTIPLY, choice(token.nonkeyword('*'), token.nonkeyword('/'), token.nonkeyword('%'))],
         [PREC.EXPONENT, token.nonkeyword('**')],
       ];
