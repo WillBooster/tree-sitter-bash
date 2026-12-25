@@ -153,12 +153,18 @@ module.exports = grammar({
   ],
 
   // `scan` returns these tokens at a closing character, where no other token of valid input starts except the listed ones:
-  // an empty value (``x=`a=` ``), and the end of a construct nested in the substitution (`$(a=(b))`).
+  // an empty value (``x=`a=` ``), an empty terminator (`$(a)`), the end of a word, and the end of a construct nested in
+  // the substitution (`$(a=(b))`).
   mergeableExternals: () => [
-    { token: sym('_backtick_close'), unless: [sym('_empty_value')] },
+    { token: sym('_backtick_close'), unless: [sym('_empty_value'), sym('_newline'), sym('_word_end')] },
     {
       token: sym('_substitution_end'),
-      unless: [sym('_empty_value'), ...[')', '))', ']'].map((closer) => token.nonkeyword(closer))],
+      unless: [
+        sym('_empty_value'),
+        sym('_newline'),
+        sym('_word_end'),
+        ...[')', '))', ']'].map((closer) => token.nonkeyword(closer)),
+      ],
     },
   ],
 

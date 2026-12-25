@@ -5974,6 +5974,14 @@
         {
           "type": "SYMBOL",
           "name": "_empty_value"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "_newline"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "_word_end"
         }
       ]
     },
@@ -5983,6 +5991,14 @@
         {
           "type": "SYMBOL",
           "name": "_empty_value"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "_newline"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "_word_end"
         },
         {
           "type": "NONKEYWORD_TOKEN",
