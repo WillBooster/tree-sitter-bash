@@ -764,7 +764,7 @@ echo "(())"
 
 --------------------------------------------------------------------------------
 
-(ERROR
+(program
   (command
     name: (command_name
       (word))
@@ -772,24 +772,29 @@ echo "(())"
       (string_content))
     argument: (string
       (string_content)))
-  (command_name
-    (concatenation
-      (word)
-      (string
-        (string_content))
-      (word)))
-  argument: (expansion
-    parameter: (variable_name))
-  (word)
-  (string
-    (string_content))
-  (word)
   (command
     name: (command_name
       (concatenation
-        (simple_expansion
-          (variable_name))
+        (word)
         (string
-          (string_content)))))
-  (MISSING ";")
-  (arithmetic_command))
+          (string_content))
+        (word)))
+    argument: (expansion
+      parameter: (variable_name))
+    argument: (concatenation
+      (word)
+      (string
+        (string_content))
+      (word)
+      (command_substitution
+        (command
+          name: (command_name
+            (concatenation
+              (simple_expansion
+                (variable_name))
+              (string
+                (string_content)))))
+        (MISSING ";")
+        (arithmetic_command)
+        (ERROR)
+        (MISSING "`")))))

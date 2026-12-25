@@ -5662,5 +5662,16 @@
     "_statement",
     "_arithmetic_expression"
   ],
+  "mergeable_externals": [
+    {
+      "name": "_backtick_close",
+      "unless": [
+        {
+          "type": "SYMBOL",
+          "name": "_empty_value"
+        }
+      ]
+    }
+  ],
   "reserved": {}
 }

@@ -96,6 +96,7 @@ struct TSLexer {
   uint32_t (*get_column)(TSLexer *);
   bool (*is_at_included_range_start)(const TSLexer *);
   bool (*eof)(const TSLexer *);
+  // Formats only `%s`, `%c`, `%d`, `%u` and `%%`, and copies the format unchanged from any other directive on.
   void (*log)(const TSLexer *, const char *, ...);
   void (*get_position)(const TSLexer *, TSLexerPosition *);
   void (*mark_start)(TSLexer *, const TSLexerCheckpoint *);

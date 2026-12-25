@@ -145,6 +145,9 @@ module.exports = grammar({
     sym('_arithmetic_join'),
   ],
 
+  // Inside backquotes, only this token can start at a bare backquote, unless a value is empty there (``x=`a=` ``).
+  mergeableExternals: () => [{ token: sym('_backtick_close'), unless: [sym('_empty_value')] }],
+
   // Bash removes the backslash before `$` (and before `"` where the backquotes are inside double quotes)
   // when it reads the text of backquotes, so the scanner returns that backslash on its own and what
   // follows it is parsed as an expansion or a quote.
