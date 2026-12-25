@@ -949,6 +949,10 @@
           "named": true
         },
         {
+          "type": "array",
+          "named": true
+        },
+        {
           "type": "command_substitution",
           "named": true
         },
@@ -2046,7 +2050,7 @@
     "fields": {},
     "children": {
       "multiple": false,
-      "required": true,
+      "required": false,
       "types": [
         {
           "type": "arithmetic_command",
@@ -2082,6 +2086,10 @@
         },
         {
           "type": "if_statement",
+          "named": true
+        },
+        {
+          "type": "negated_command",
           "named": true
         },
         {
@@ -2948,6 +2956,10 @@
         },
         {
           "type": "test_command",
+          "named": true
+        },
+        {
+          "type": "timed_command",
           "named": true
         },
         {

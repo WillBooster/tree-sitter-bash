@@ -39,6 +39,7 @@ enum TokenType {
     ARITHMETIC_JOIN,
     SUBSHELL_START,
     BRACE_SUBSTITUTION_END,
+    ARITHMETIC_COMMAND_START,
 };
 
 enum { COMMAND_CLOSER_PENDING = 1, ARITHMETIC_CLOSER = 2, SUBSHELL_CLOSER = 3 };
@@ -414,33 +415,42 @@ static void remove_heredoc(Scanner *scanner, uint32_t index) {
     }
 }
 
-static bool skip_group(TSLexer *lexer, int32_t open, int32_t close, uint32_t *length);
+static void push_closer(Scanner *scanner, uint8_t closer);
+static bool opens_arithmetic(TSLexer *lexer, bool nested);
 
-// Bash reads `$((` as arithmetic if the second `(` closes right before the substitution's `)`.
 static bool scan_substitution_start_after_dollar(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
     if (lexer->lookahead != '(' || serialized_size(scanner) + CLOSER_SIZE > TREE_SITTER_SERIALIZATION_BUFFER_SIZE) {
         return false;
     }
     advance(lexer);
-    bool arithmetic = lexer->lookahead == '(';
     // A `$((` inside arithmetic is taken as arithmetic too, so that nested openers are not scanned repeatedly.
     bool inside_parent = scanner->backtick_depth == 0 || scanner->closers.size > scanner->backtick_closers;
     bool nested = inside_parent && scanner->closers.size > 0 && *array_back(&scanner->closers) == ARITHMETIC_CLOSER;
-    uint32_t length = 0;
-    if (arithmetic && !nested && skip_group(lexer, '(', ')', &length)) {
-        arithmetic = lexer->lookahead == ')';
-    }
+    bool arithmetic = opens_arithmetic(lexer, nested);
     if (arithmetic && valid_symbols[ARITHMETIC_SUBSTITUTION_START]) {
-        array_push(&scanner->closers, ARITHMETIC_CLOSER);
+        push_closer(scanner, ARITHMETIC_CLOSER);
         lexer->result_symbol = ARITHMETIC_SUBSTITUTION_START;
     } else if (valid_symbols[COMMAND_SUBSTITUTION_START]) {
-        array_push(&scanner->closers, COMMAND_CLOSER_PENDING);
+        push_closer(scanner, COMMAND_CLOSER_PENDING);
         lexer->result_symbol = COMMAND_SUBSTITUTION_START;
     } else {
         return false;
     }
-    array_push(&scanner->closer_regex_depths, scanner->regex_depth);
     return true;
+}
+
+static void push_closer(Scanner *scanner, uint8_t closer) {
+    array_push(&scanner->closers, closer);
+    array_push(&scanner->closer_regex_depths, scanner->regex_depth);
+}
+
+static bool skip_group(TSLexer *lexer, int32_t open, int32_t close, uint32_t *length);
+
+// After a `(`, whether bash reads it and the next `(` as the start of arithmetic: if the second one closes right
+// before a `)`.
+static bool opens_arithmetic(TSLexer *lexer, bool nested) {
+    uint32_t length = 0;
+    return lexer->lookahead == '(' && (nested || !skip_group(lexer, '(', ')', &length) || lexer->lookahead == ')');
 }
 
 // Heredoc bodies: the body starts at the newline ending the header line and ends with the delimiter
@@ -1062,7 +1072,10 @@ static bool continue_extglob_prefix(Scanner *scanner, TSLexer *lexer, bool consu
 // Also, inside backquotes, the literal text of a word up to a backslash that bash removes before `$` or `"`,
 // or the whole word where the backquotes make its backslashes escape a character that the word token reads as
 // unescaped (`rewritten`).
+// code-gauge-allow functionCognitiveComplexity -- Every branch decides at the shared cursor whether the word goes on.
 static bool continue_word(Scanner *scanner, TSLexer *lexer, bool consumed, bool rewritten) {
+    bool starts_with_name = !consumed && is_name_start(lexer->lookahead);
+    int32_t previous = 0;
     while (!at_eof(lexer)) {
         int32_t c = lexer->lookahead;
         if (is_extglob_operator(c)) {
@@ -1081,9 +1094,12 @@ static bool continue_word(Scanner *scanner, TSLexer *lexer, bool consumed, bool 
         } else {
             advance(lexer);
         }
+        previous = c;
         consumed = true;
     }
-    if (!rewritten) {
+    // `eval` and `let` take a compound assignment, whose array is a separate node (`eval a=(b)`).
+    bool before_array = starts_with_name && previous == '=' && lexer->lookahead == '(';
+    if (!rewritten && !before_array) {
         return false;
     }
     lexer->mark_end(lexer);
@@ -1494,8 +1510,7 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
                          : lexer->result_symbol == BRACE_SUBSTITUTION_START ? '}'
                          : lexer->result_symbol == SUBSHELL_START           ? SUBSHELL_CLOSER
                                                                             : ']';
-        array_push(&scanner->closers, closer);
-        array_push(&scanner->closer_regex_depths, scanner->regex_depth);
+        push_closer(scanner, closer);
         return true;
     }
 
@@ -1757,6 +1772,18 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
             lexer->result_symbol = BACKTICK_OPEN;
             return true;
         }
+    }
+
+    if (valid_symbols[ARITHMETIC_COMMAND_START] && lexer->lookahead == '(') {
+        lexer->mark_end(lexer);
+        advance(lexer);
+        if (serialized_size(scanner) + CLOSER_SIZE > TREE_SITTER_SERIALIZATION_BUFFER_SIZE ||
+            !opens_arithmetic(lexer, false)) {
+            return false;
+        }
+        push_closer(scanner, ')');
+        lexer->result_symbol = ARITHMETIC_COMMAND_START;
+        return true;
     }
 
     if ((valid_symbols[HEREDOC_ARROW] || valid_symbols[HEREDOC_ARROW_DASH]) && lexer->lookahead == '<') {
