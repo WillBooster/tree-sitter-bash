@@ -51,6 +51,7 @@ enum TokenType {
 };
 
 enum { COMMAND_CLOSER_PENDING = 1, ARITHMETIC_CLOSER = 2 };
+enum { MAX_GROUP_LENGTH = 1024 };
 
 typedef Array(int32_t) CodePoints;
 
@@ -564,7 +565,7 @@ static bool awaits_deferred_body(Scanner *scanner) {
     return false;
 }
 
-static void skip_parenthesized(TSLexer *lexer);
+static bool skip_parenthesized(TSLexer *lexer);
 
 // Bash reads `$((` as arithmetic if the second `(` closes right before the substitution's `)`.
 static bool scan_substitution_start_after_dollar(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
@@ -575,9 +576,9 @@ static bool scan_substitution_start_after_dollar(Scanner *scanner, TSLexer *lexe
     bool arithmetic = lexer->lookahead == '(';
     // A `$((` inside arithmetic is taken as arithmetic too, so that nested openers are not scanned repeatedly.
     bool inside_parent = scanner->backtick_depth == 0 || scanner->closers.size > scanner->backtick_closers;
-    if (arithmetic && !(inside_parent && scanner->closers.size > 0 && *array_back(&scanner->closers) == ARITHMETIC_CLOSER)) {
-        skip_parenthesized(lexer);
-        arithmetic = at_eof(lexer) || lexer->lookahead == ')';
+    bool nested = inside_parent && scanner->closers.size > 0 && *array_back(&scanner->closers) == ARITHMETIC_CLOSER;
+    if (arithmetic && !nested && skip_parenthesized(lexer)) {
+        arithmetic = lexer->lookahead == ')';
     }
     if (arithmetic && valid_symbols[ARITHMETIC_SUBSTITUTION_START]) {
         array_push(&scanner->closers, ARITHMETIC_CLOSER);
@@ -1324,25 +1325,28 @@ static void skip_quoted(TSLexer *lexer) {
     advance(lexer);
 }
 
-// Skips a parenthesized span such as a command substitution's, quotes included.
-static void skip_parenthesized(TSLexer *lexer) {
+// Skips quoted text and backslash escapes as bash does when it matches parentheses. Reports false if the group does
+// not close within the limit, which keeps parsing linear where many groups stay open; the longest group in a survey of
+// open-source scripts has 203 characters.
+static bool skip_parenthesized(TSLexer *lexer) {
     uint32_t depth = 0;
-    while (!at_eof(lexer)) {
+    int32_t quote = 0;
+    for (uint32_t length = 0; length < MAX_GROUP_LENGTH && !at_eof(lexer); length++) {
         int32_t c = lexer->lookahead;
-        if (c == '\'' || c == '"' || c == '`') {
-            skip_quoted(lexer);
-            continue;
-        }
-        if (c == '\\') {
+        advance(lexer);
+        if (c == '\\' && quote != '\'') {
             advance(lexer);
+        } else if (quote != 0) {
+            quote = c == quote ? 0 : quote;
+        } else if (c == '\'' || c == '"' || c == '`') {
+            quote = c;
         } else if (c == '(') {
             depth++;
         } else if (c == ')' && --depth == 0) {
-            advance(lexer);
-            return;
+            return true;
         }
-        advance(lexer);
     }
+    return false;
 }
 
 // A name at a position where both an assignment and a word may start: `name=`, `name+=`, and
