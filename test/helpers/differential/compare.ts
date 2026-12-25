@@ -5,18 +5,16 @@ import path from 'node:path';
 
 import { Language, type Node, Parser, type Tree } from '@willbooster/web-tree-sitter';
 
-import { generationInputMtime } from '../generationInputs.js';
-
 const Root = path.join(import.meta.dirname, '../../..');
 // The Wasm build is the one the package ships.
 const WasmPath = path.join(Root, 'tree-sitter-bash.wasm');
 
 // Rebuilding here would race with other test files loading the Wasm build, so a stale one is reported.
 export function isWasmStale(): boolean {
-  const sources = ['grammar.js', 'src/parser.c', 'src/scanner.c', 'src/tree_sitter/parser.h'].map(
+  const sources = ['grammar.js', 'tree-sitter.json', 'src/parser.c', 'src/scanner.c', 'src/tree_sitter/parser.h'].map(
     (name) => fs.statSync(path.join(Root, name)).mtimeMs
   );
-  return Math.max(generationInputMtime(Root), ...sources) > fs.statSync(WasmPath).mtimeMs;
+  return Math.max(...sources) > fs.statSync(WasmPath).mtimeMs;
 }
 
 await Parser.init();
