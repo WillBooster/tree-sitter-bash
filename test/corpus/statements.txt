@@ -746,13 +746,7 @@ y ->B(-
 
 --------------------------------------------------------------------------------
 
-(program
-  (command
-    name: (command_name (word))
-    argument: (word)
-    redirect: (file_redirect destination: (word)))
-  (MISSING ";")
-  (subshell (command name: (command_name (word))) (MISSING ")")))
+(program (ERROR (command name: (command_name (word)) argument: (word) redirect: (file_redirect destination: (word))) (MISSING ";") (command name: (command_name (word)))))
 
 ================================================================================
 Recover complete leading commands before malformed quoting
@@ -798,3 +792,92 @@ echo "(())"
         (arithmetic_command)
         (ERROR)
         (MISSING "`")))))
+
+================================================================================
+Function parentheses before a body on the next line
+================================================================================
+
+function f()
+{ a; }
+function g ( )
+( b )
+
+--------------------------------------------------------------------------------
+
+(program
+  (function_definition
+    name: (word)
+    body: (compound_statement
+      (command
+        name: (command_name
+          (word)))))
+  (function_definition
+    name: (word)
+    body: (subshell
+      (command
+        name: (command_name
+          (word))))))
+
+================================================================================
+Heredocs across the parentheses of a subshell
+================================================================================
+
+(cat <<E; a)
+b
+E
+x=$( (cat <<E
+c
+E) )
+cat <<E; (d
+$(e)
+E
+f)
+
+--------------------------------------------------------------------------------
+
+(program
+  (subshell
+    (command
+      name: (command_name
+        (word))
+      redirect: (heredoc_redirect
+        delimiter: (heredoc_start)))
+    (command
+      name: (command_name
+        (word))))
+  (heredoc_body
+    (heredoc_content)
+    (heredoc_end))
+  (command
+    assignment: (variable_assignment
+      name: (variable_name)
+      value: (command_substitution
+        (subshell
+          (command
+            name: (command_name
+              (word))
+            redirect: (heredoc_redirect
+              delimiter: (heredoc_start)))
+          (heredoc_body
+            (heredoc_content)
+            (heredoc_end))))))
+  (command
+    name: (command_name
+      (word))
+    redirect: (heredoc_redirect
+      delimiter: (heredoc_start)))
+  (subshell
+    (command
+      name: (command_name
+        (word)))
+    (heredoc_body
+      (heredoc_content)
+      (command_substitution
+        (command
+          name: (command_name
+            (word))))
+      (heredoc_content)
+      (heredoc_end))
+    (command
+      name: (command_name
+        (word)))))

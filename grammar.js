@@ -143,10 +143,19 @@ module.exports = grammar({
     sym('_backquote_escape'),
     sym('_redirect_destination_start'),
     sym('_arithmetic_join'),
+    sym('_subshell_start'),
+    sym('_brace_substitution_end'),
   ],
 
-  // Inside backquotes, only this token can start at a bare backquote, unless a value is empty there (``x=`a=` ``).
-  mergeableExternals: () => [{ token: sym('_backtick_close'), unless: [sym('_empty_value')] }],
+  // `scan` returns these tokens at a closing character, where no other token of valid input starts except the listed ones:
+  // an empty value (``x=`a=` ``), and the end of a construct nested in the substitution (`$(a=(b))`).
+  mergeableExternals: () => [
+    { token: sym('_backtick_close'), unless: [sym('_empty_value')] },
+    {
+      token: sym('_substitution_end'),
+      unless: [sym('_empty_value'), ...[')', '))', ']'].map((closer) => token.nonkeyword(closer))],
+    },
+  ],
 
   // Bash removes the backslash before `$` (and before `"` where the backquotes are inside double quotes)
   // when it reads the text of backquotes, so the scanner returns that backslash on its own and what
@@ -403,7 +412,7 @@ module.exports = grammar({
 
     compound_statement: ($) => seq(token.nonkeyword('{'), optional($._terminated_statements), token.nonkeyword('}')),
 
-    subshell: ($) => seq(token.nonkeyword('('), optional($._statements), token.nonkeyword(')')),
+    subshell: ($) => seq(token.nonkeyword('('), sym('_subshell_start'), $._statements_tail),
 
     arithmetic_command: ($) =>
       seq(
@@ -824,7 +833,7 @@ module.exports = grammar({
           alias(token(/\$\{[ \t\n|]/), '${'),
           sym('_brace_substitution_start'),
           optional($._terminated_statements),
-          sym('_substitution_end'),
+          sym('_brace_substitution_end'),
           token.nonkeyword('}')
         ),
         seq(alias(sym('_backtick_open'), '`'), optional($._statements), alias(sym('_backtick_close'), '`'))
@@ -832,8 +841,9 @@ module.exports = grammar({
 
     process_substitution: ($) => seq(choice(token.nonkeyword('<('), token.nonkeyword('>(')), $._substitution_tail),
 
-    _substitution_tail: ($) =>
-      seq(sym('_substitution_start'), optional($._statements), sym('_substitution_end'), token.nonkeyword(')')),
+    _substitution_tail: ($) => seq(sym('_substitution_start'), $._statements_tail),
+
+    _statements_tail: ($) => seq(optional($._statements), sym('_substitution_end'), token.nonkeyword(')')),
 
     // Arithmetic may span lines, and a heredoc body starts only after it, so it counts as nesting.
     arithmetic_expansion: ($) =>

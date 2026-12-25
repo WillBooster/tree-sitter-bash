@@ -1454,23 +1454,12 @@
           }
         },
         {
-          "type": "CHOICE",
-          "members": [
-            {
-              "type": "SYMBOL",
-              "name": "_statements"
-            },
-            {
-              "type": "BLANK"
-            }
-          ]
+          "type": "SYMBOL",
+          "name": "_subshell_start"
         },
         {
-          "type": "NONKEYWORD_TOKEN",
-          "content": {
-            "type": "STRING",
-            "value": ")"
-          }
+          "type": "SYMBOL",
+          "name": "_statements_tail"
         }
       ]
     },
@@ -4035,7 +4024,7 @@
             },
             {
               "type": "SYMBOL",
-              "name": "_substitution_end"
+              "name": "_brace_substitution_end"
             },
             {
               "type": "NONKEYWORD_TOKEN",
@@ -4118,6 +4107,15 @@
           "type": "SYMBOL",
           "name": "_substitution_start"
         },
+        {
+          "type": "SYMBOL",
+          "name": "_statements_tail"
+        }
+      ]
+    },
+    "_statements_tail": {
+      "type": "SEQ",
+      "members": [
         {
           "type": "CHOICE",
           "members": [
@@ -5650,6 +5648,14 @@
     {
       "type": "SYMBOL",
       "name": "_arithmetic_join"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_subshell_start"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_brace_substitution_end"
     }
   ],
   "inline": [
@@ -5669,6 +5675,36 @@
         {
           "type": "SYMBOL",
           "name": "_empty_value"
+        }
+      ]
+    },
+    {
+      "name": "_substitution_end",
+      "unless": [
+        {
+          "type": "SYMBOL",
+          "name": "_empty_value"
+        },
+        {
+          "type": "NONKEYWORD_TOKEN",
+          "content": {
+            "type": "STRING",
+            "value": ")"
+          }
+        },
+        {
+          "type": "NONKEYWORD_TOKEN",
+          "content": {
+            "type": "STRING",
+            "value": "))"
+          }
+        },
+        {
+          "type": "NONKEYWORD_TOKEN",
+          "content": {
+            "type": "STRING",
+            "value": "]"
+          }
         }
       ]
     }
