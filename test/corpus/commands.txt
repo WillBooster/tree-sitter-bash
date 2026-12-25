@@ -2098,3 +2098,44 @@ echo `echo {fd}\
     (command
       (command_name
         (word)))))
+
+================================================================================
+Single-quoted strings in arithmetic
+================================================================================
+
+(( count['$key']++ ))
+echo $(( size['a b'] * 2 ))
+for ((i = 0; i < 4; i++, 'mask <<= 8')); do :; done
+
+--------------------------------------------------------------------------------
+
+(program
+  (arithmetic_command
+    (postfix_expression
+      (subscript
+        name: (variable_name)
+        index: (raw_string))))
+  (command
+    name: (command_name
+      (word))
+    argument: (arithmetic_expansion
+      (binary_expression
+        left: (subscript
+          name: (variable_name)
+          index: (raw_string))
+        right: (number))))
+  (c_style_for_statement
+    initializer: (binary_expression
+      left: (variable_name)
+      right: (number))
+    condition: (binary_expression
+      left: (variable_name)
+      right: (number))
+    update: (binary_expression
+      left: (postfix_expression
+        (variable_name))
+      right: (raw_string))
+    body: (do_group
+      (command
+        name: (command_name
+          (word))))))

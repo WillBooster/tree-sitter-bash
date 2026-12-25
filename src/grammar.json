@@ -4582,6 +4582,10 @@
           "name": "string"
         },
         {
+          "type": "SYMBOL",
+          "name": "raw_string"
+        },
+        {
           "type": "ALIAS",
           "content": {
             "type": "SYMBOL",

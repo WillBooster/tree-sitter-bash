@@ -65,6 +65,8 @@ clone kubernetes https://github.com/kubernetes/kubernetes 6892fb29c376b8129f9ee6
   '/hack/lib/*.sh' # Apache-2.0
 clone git-extras https://github.com/tj/git-extras 823b9d1b086be54d07c6352d427aa5577d005b51 \
   /bin/git-release # MIT
+clone rear https://github.com/rear/rear dce1ab80520f7e33926f9e53bbcf34a276ac0120 \
+  /usr/share/rear/skel/default/etc/scripts/dhcp-setup-functions.sh # GPL-3.0
 
 files=$(mktemp)
 output=$(mktemp)

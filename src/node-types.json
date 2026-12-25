@@ -36,6 +36,10 @@
         "named": true
       },
       {
+        "type": "raw_string",
+        "named": true
+      },
+      {
         "type": "simple_expansion",
         "named": true
       },
@@ -2739,10 +2743,6 @@
           },
           {
             "type": "process_substitution",
-            "named": true
-          },
-          {
-            "type": "raw_string",
             "named": true
           },
           {

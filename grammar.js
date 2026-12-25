@@ -948,6 +948,7 @@ module.exports = grammar({
         $.command_substitution,
         $.arithmetic_expansion,
         $.string,
+        $.raw_string,
         alias($._arithmetic_concatenation, $.concatenation),
         alias($._arithmetic_unary, sym('unary_expression')),
         alias($._arithmetic_postfix, sym('postfix_expression')),
