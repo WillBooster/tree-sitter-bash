@@ -186,8 +186,7 @@ function literalValue(node: Node): string | undefined {
       return node.text.slice(1, -1);
     }
     case 'string': {
-      const parts = new Set(['string_content', 'heredoc_body']);
-      if (node.namedChildren.some((child) => !parts.has(child.type))) return undefined;
+      if (node.namedChildren.some((child) => child.type !== 'string_content')) return undefined;
       return backquotedText(node, quotedText(node)).replaceAll(/\\([$`"\\\n])/gu, (_, next: string) =>
         next === '\n' ? '' : next
       );
