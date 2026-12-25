@@ -5758,6 +5758,10 @@
         {
           "type": "SYMBOL",
           "name": "_empty_value"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "_newline"
         }
       ]
     },
@@ -5767,6 +5771,10 @@
         {
           "type": "SYMBOL",
           "name": "_empty_value"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "_newline"
         },
         {
           "type": "NONKEYWORD_TOKEN",
