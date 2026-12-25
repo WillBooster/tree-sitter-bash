@@ -746,7 +746,17 @@ y ->B(-
 
 --------------------------------------------------------------------------------
 
-(program (ERROR (command name: (command_name (word)) argument: (word) redirect: (file_redirect destination: (word))) (MISSING ";") (command name: (command_name (word)))))
+(program
+  (ERROR
+    (command
+      name: (command_name
+        (word))
+      argument: (word)
+      redirect: (file_redirect
+        destination: (word)))
+    (command
+      name: (command_name
+        (word)))))
 
 ================================================================================
 Recover complete leading commands before malformed quoting
@@ -766,8 +776,8 @@ echo "(())"
       (string_content))
     argument: (string
       (string_content)))
-  (command
-    name: (command_name
+  (ERROR
+    (command_name
       (concatenation
         (word)
         (string
@@ -775,23 +785,19 @@ echo "(())"
         (word)))
     argument: (expansion
       parameter: (variable_name))
-    argument: (concatenation
-      (word)
-      (string
-        (string_content))
-      (word)
-      (command_substitution
-        (command
-          name: (command_name
-            (concatenation
-              (simple_expansion
-                (variable_name))
-              (string
-                (string_content)))))
-        (MISSING ";")
-        (arithmetic_command)
-        (ERROR)
-        (MISSING "`")))))
+    (word)
+    (string
+      (string_content))
+    (word)
+    (command
+      name: (command_name
+        (concatenation
+          (simple_expansion
+            (variable_name))
+          (string
+            (string_content)))))
+    (MISSING ";")
+    (arithmetic_command)))
 
 ================================================================================
 Function parentheses before a body on the next line
@@ -882,3 +888,58 @@ f)
     (command
       name: (command_name
         (word)))))
+
+================================================================================
+Statement lists that end without a terminator
+================================================================================
+
+(a)
+x=`b`
+case c in d) e;; f) (g);& h) i & ;; esac
+if (j) then { k; } fi
+l
+
+--------------------------------------------------------------------------------
+
+(program
+  (subshell
+    (command
+      name: (command_name
+        (word))))
+  (command
+    assignment: (variable_assignment
+      name: (variable_name)
+      value: (command_substitution
+        (command
+          name: (command_name
+            (word))))))
+  (case_statement
+    value: (word)
+    (case_item
+      pattern: (word)
+      (command
+        name: (command_name
+          (word))))
+    (case_item
+      pattern: (word)
+      (subshell
+        (command
+          name: (command_name
+            (word)))))
+    (case_item
+      pattern: (word)
+      (command
+        name: (command_name
+          (word)))))
+  (if_statement
+    condition: (subshell
+      (command
+        name: (command_name
+          (word))))
+    consequence: (compound_statement
+      (command
+        name: (command_name
+          (word)))))
+  (command
+    name: (command_name
+      (word))))

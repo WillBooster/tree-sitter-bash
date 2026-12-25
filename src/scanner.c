@@ -1471,6 +1471,7 @@ static bool starts_joined_arithmetic_part(const Scanner *scanner, int32_t c) {
 }
 
 static bool at_empty_parentheses_end(TSLexer *lexer);
+static bool at_statement_list_end(const Scanner *scanner, TSLexer *lexer);
 
 static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
     bool error_recovery = valid_symbols[ERROR_RECOVERY];
@@ -1736,6 +1737,11 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
         return scan_backtick_comment(lexer);
     }
 
+    if (valid_symbols[NEWLINE] && at_statement_list_end(scanner, lexer)) {
+        lexer->result_symbol = NEWLINE;
+        return true;
+    }
+
     // Only the innermost open substitution or subshell can end, so a `]` or `}` argument inside `$( )` ends nothing.
     // The end at a `}` has a token of its own, because an argument may start with `}` (`${ echo }; }`).
     enum TokenType end = lexer->lookahead == '}' ? BRACE_SUBSTITUTION_END : SUBSTITUTION_END;
@@ -1844,6 +1850,16 @@ static bool at_empty_parentheses_end(TSLexer *lexer) {
             return lexer->lookahead == ')';
         }
     }
+}
+
+// Reads ahead only at a `;`, where the scanner has no other token to return.
+static bool at_statement_list_end(const Scanner *scanner, TSLexer *lexer) {
+    if (lexer->lookahead == ';') {
+        lexer->mark_end(lexer);
+        advance(lexer);
+        return lexer->lookahead == ';' || lexer->lookahead == '&';
+    }
+    return at_eof(lexer) || lexer->lookahead == ')' || (lexer->lookahead == '`' && scanner->backtick_depth > 0);
 }
 
 void *tree_sitter_bash_external_scanner_create(void) {
