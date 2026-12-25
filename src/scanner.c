@@ -444,12 +444,13 @@ static void push_closer(Scanner *scanner, uint8_t closer) {
     array_push(&scanner->closer_regex_depths, scanner->regex_depth);
 }
 
-static bool skip_parenthesized(TSLexer *lexer);
+static bool skip_group(TSLexer *lexer, int32_t open, int32_t close, uint32_t *length);
 
 // After a `(`, whether bash reads it and the next `(` as the start of arithmetic: if the second one closes right
 // before a `)`.
 static bool opens_arithmetic(TSLexer *lexer, bool nested) {
-    return lexer->lookahead == '(' && (nested || !skip_parenthesized(lexer) || lexer->lookahead == ')');
+    uint32_t length = 0;
+    return lexer->lookahead == '(' && (nested || !skip_group(lexer, '(', ')', &length) || lexer->lookahead == ')');
 }
 
 // Heredoc bodies: the body starts at the newline ending the header line and ends with the delimiter
@@ -1126,29 +1127,13 @@ static bool scan_extglob_prefix(Scanner *scanner, TSLexer *lexer, bool in_value)
     return (lexer->lookahead != '#' || in_value) && continue_extglob_prefix(scanner, lexer, false);
 }
 
-// Skips a quoted span from its opening quote through its closing one.
-static void skip_quoted(TSLexer *lexer) {
-    int32_t quote = lexer->lookahead;
-    advance(lexer);
-    while (!at_eof(lexer) && lexer->lookahead != quote) {
-        if (lexer->lookahead == '\\' && quote != '\'') {
-            advance(lexer);
-            if (at_eof(lexer)) {
-                return;
-            }
-        }
-        advance(lexer);
-    }
-    advance(lexer);
-}
-
-// Skips quoted text and backslash escapes as bash does when it matches parentheses. Reports false if the group does
-// not close within the limit, which keeps parsing linear where many groups stay open; the longest group in a survey of
-// open-source scripts has 203 characters.
-static bool skip_parenthesized(TSLexer *lexer) {
+// Skips quoted text and backslash escapes as bash does when it matches brackets, and adds the characters read to
+// `length`. Reports false if the group does not close before `length` reaches the limit, which keeps parsing linear
+// where many groups stay open; the longest group in a survey of open-source scripts has 203 characters.
+static bool skip_group(TSLexer *lexer, int32_t open, int32_t close, uint32_t *length) {
     uint32_t depth = 0;
     int32_t quote = 0;
-    for (uint32_t length = 0; length < MAX_GROUP_LENGTH && !at_eof(lexer); length++) {
+    for (; *length < MAX_GROUP_LENGTH && !at_eof(lexer); ++*length) {
         int32_t c = lexer->lookahead;
         advance(lexer);
         if (c == '\\' && quote != '\'') {
@@ -1157,10 +1142,12 @@ static bool skip_parenthesized(TSLexer *lexer) {
             quote = c == quote ? 0 : quote;
         } else if (c == '\'' || c == '"' || c == '`') {
             quote = c;
-        } else if (c == '(') {
+        } else if (c == open) {
             depth++;
-        } else if (c == ')' && --depth == 0) {
+        } else if (c == close && --depth == 0) {
             return true;
+        } else if (c == '$' && lexer->lookahead == '(' && open != '(') {
+            skip_group(lexer, '(', ')', length);
         }
     }
     return false;
@@ -1196,33 +1183,14 @@ static bool scan_name_or_extglob_prefix(Scanner *scanner, TSLexer *lexer, const 
     if (lexer->lookahead == '[') {
         // Like bash, the subscript extends to the matching `]` across lines; without one the name
         // still starts an assignment, so the parse reports the missing `]`.
-        uint32_t depth = 0;
-        while (!at_eof(lexer)) {
-            int32_t c = lexer->lookahead;
-            if (c == '[') {
-                depth++;
-            } else if (c == ']' && --depth == 0) {
-                advance(lexer);
-                break;
-            } else if (c == '\\') {
-                advance(lexer);
-            } else if (c == '\'' || c == '"' || c == '`') {
-                // Brackets inside quotes do not count (`A["]"]=x`).
-                skip_quoted(lexer);
-                continue;
-            } else if (c == '$') {
-                advance(lexer);
-                if (lexer->lookahead == '(') {
-                    skip_parenthesized(lexer);
-                }
-                continue;
-            }
+        uint32_t length = 0;
+        if (!skip_group(lexer, '[', ']', &length)) {
+            return true;
+        }
+        if (lexer->lookahead == '+') {
             advance(lexer);
         }
-        if (depth == 0 && lexer->lookahead == '+') {
-            advance(lexer);
-        }
-        if (depth != 0 || lexer->lookahead == '=') {
+        if (lexer->lookahead == '=') {
             return true;
         }
         return valid_symbols[EXTGLOB_PREFIX] && continue_extglob_prefix(scanner, lexer, true);
