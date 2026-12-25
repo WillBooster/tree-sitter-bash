@@ -148,6 +148,8 @@ module.exports = grammar({
     sym('_subshell_start'),
     sym('_brace_substitution_end'),
     sym('_arithmetic_command_start'),
+    sym('_word_end'),
+    sym('_compound_name'),
   ],
 
   // `scan` returns these tokens at a closing character, where no other token of valid input starts except the listed ones:
@@ -167,7 +169,14 @@ module.exports = grammar({
 
   supertypes: ($) => [$._statement, $._arithmetic_expression],
 
-  inline: ($) => [$._sequential_separator, $._terminator, $._command_statement, $._compound_command],
+  inline: ($) => [
+    $._sequential_separator,
+    $._terminator,
+    $._command_statement,
+    $._compound_command,
+    $._word,
+    $._word_part,
+  ],
 
   word: ($) => $.word,
 
@@ -244,7 +253,7 @@ module.exports = grammar({
           choice(
             $.command,
             // Like bash (`coproc [NAME] command [redirections]`), a compound body takes redirections.
-            seq(optional(field('name', $.word)), $._compound_command, repeat(field('redirect', $._redirect)))
+            seq(optional(endedWord(field('name', $.word))), $._compound_command, repeat(field('redirect', $._redirect)))
           )
         )
       ),
@@ -262,7 +271,7 @@ module.exports = grammar({
             field('name', $.command_name),
             repeat(
               choice(
-                field('argument', choice($._argument, alias($._compound_argument, $.concatenation))),
+                endedWord(field('argument', choice($._argument, alias($._compound_argument, $.concatenation)))),
                 field('redirect', $._redirect)
               )
             )
@@ -274,18 +283,24 @@ module.exports = grammar({
     // `eval` and `let` take compound assignments as arguments (`eval a=(b c)`), and the word goes on after the
     // array (`let i=(i+1)%4`).
     _compound_argument: ($) =>
-      prec.right(seq(alias(sym('_extglob_prefix'), $.word), $.array, optional(concatenationTail($)))),
+      prec.right(seq(alias(sym('_compound_name'), $.word), $.array, optional(concatenationTail($)))),
 
     _command_prefix: ($) => choice(field('assignment', $.variable_assignment), field('redirect', $._redirect)),
 
-    command_name: ($) => $._word,
+    command_name: ($) => endedWord($._word),
 
     declaration_command: ($) =>
       prec.left(
         seq(
           repeat($._command_prefix),
           field('name', alias(choice(...DECLARATION_BUILTINS), $.command_name)),
-          repeat(choice(field('argument', choice($.variable_assignment, $._argument)), field('redirect', $._redirect)))
+          repeat(
+            choice(
+              field('argument', $.variable_assignment),
+              endedWord(field('argument', $._argument)),
+              field('redirect', $._redirect)
+            )
+          )
         )
       ),
 
@@ -293,7 +308,10 @@ module.exports = grammar({
       seq(
         field('name', choice(sym('variable_name'), $.subscript)),
         field('operator', token.nonkeyword(token.immediate(choice('=', '+=')))),
-        field('value', choice($._argument, $._hash_value, $.array, sym('_empty_value')))
+        choice(
+          endedWord(field('value', choice($._argument, $._hash_value))),
+          field('value', choice($.array, sym('_empty_value')))
+        )
       ),
 
     // A value is not at the start of a word, so a leading `#` is literal (`color=#fff`).
@@ -342,7 +360,7 @@ module.exports = grammar({
     array: ($) =>
       seq(
         token.nonkeyword(token.immediate('(')),
-        repeat(choice($._argument, $._keyed_array_element)),
+        repeat(endedWord(choice($._argument, $._keyed_array_element))),
         token.nonkeyword(')')
       ),
 
@@ -382,7 +400,7 @@ module.exports = grammar({
               )
             ),
             sym('_redirect_destination_start'),
-            field('destination', $._argument)
+            endedWord(field('destination', $._argument))
           ),
           field('operator', choice(token.nonkeyword('<&-'), token.nonkeyword('>&-')))
         )
@@ -393,7 +411,7 @@ module.exports = grammar({
         optional(field('descriptor', sym('file_descriptor'))),
         field('operator', token.nonkeyword('<<<')),
         sym('_redirect_destination_start'),
-        field('value', $._argument)
+        endedWord(field('value', $._argument))
       ),
 
     heredoc_redirect: () =>
@@ -437,7 +455,7 @@ module.exports = grammar({
 
     _test_expression: ($) =>
       choice(
-        $._word,
+        endedWord($._word),
         $.unary_test,
         $.binary_test,
         $.regex_test,
@@ -451,7 +469,7 @@ module.exports = grammar({
         PREC.UNARY,
         seq(
           field('operator', alias(token.nonkeyword(choice(...TEST_UNARY_OPERATORS)), sym('test_operator'))),
-          field('operand', $._argument)
+          endedWord(field('operand', $._argument))
         )
       ),
 
@@ -460,9 +478,9 @@ module.exports = grammar({
       prec(
         PREC.COMPARE,
         seq(
-          field('left', $._word),
+          endedWord(field('left', $._word)),
           field('operator', alias(token.nonkeyword(choice(...TEST_BINARY_OPERATORS)), sym('test_operator'))),
-          field('right', $._argument)
+          endedWord(field('right', $._argument))
         )
       ),
 
@@ -472,10 +490,10 @@ module.exports = grammar({
       prec(
         PREC.COMPARE,
         seq(
-          field('left', $._word),
+          endedWord(field('left', $._word)),
           field('operator', token.nonkeyword('=~')),
           sym('_regex_start'),
-          field('right', choice($._regex_part, alias($._regex_concatenation, $.concatenation)))
+          endedWord(field('right', choice($._regex_part, alias($._regex_concatenation, $.concatenation))))
         )
       ),
 
@@ -514,7 +532,7 @@ module.exports = grammar({
         // Only a `do` body may follow the variable directly (`for i do …`); a newline may precede `in`.
         choice(
           seq(
-            optional(seq(optional(sym('_newline')), 'in', repeat(field('value', $._argument)))),
+            optional(seq(optional(sym('_newline')), 'in', repeat(endedWord(field('value', $._argument))))),
             $._sequential_separator,
             field('body', choice($.do_group, $.compound_statement))
           ),
@@ -541,7 +559,7 @@ module.exports = grammar({
     case_statement: ($) =>
       seq(
         'case',
-        field('value', $._argument),
+        endedWord(field('value', $._argument)),
         'in',
         repeat($.case_item),
         optional(alias($._last_case_item, $.case_item)),
@@ -562,8 +580,8 @@ module.exports = grammar({
     _case_patterns: ($) =>
       seq(
         optional(token.nonkeyword('(')),
-        field('pattern', $._argument),
-        repeat(seq(token.nonkeyword('|'), field('pattern', $._argument))),
+        endedWord(field('pattern', $._argument)),
+        repeat(seq(token.nonkeyword('|'), endedWord(field('pattern', $._argument)))),
         token.nonkeyword(')')
       ),
 
@@ -572,7 +590,7 @@ module.exports = grammar({
         choice(
           seq('function', field('name', $.word), optional(seq(token.nonkeyword('('), token.nonkeyword(')')))),
           seq(
-            field('name', choice($.word, alias(choice(...DECLARATION_BUILTINS), $.word))),
+            choice(endedWord(field('name', $.word)), field('name', alias(choice(...DECLARATION_BUILTINS), $.word))),
             token.nonkeyword('('),
             token.nonkeyword(')')
           )
@@ -662,7 +680,7 @@ module.exports = grammar({
 
     // An alternative may hold unquoted blanks, so each of its words is an `alternative` field; like
     // an assignment value, a word there may start with `#` (`@($x #b)`).
-    _extglob_alternative: ($) => repeat1(field('alternative', choice($._argument, $._hash_value))),
+    _extglob_alternative: ($) => repeat1(endedWord(field('alternative', choice($._argument, $._hash_value)))),
 
     _hash_word: () =>
       token(prec(1, seq('#', repeat(choice(noneOf(...WORD_BREAKS), /\\[^\n]/, EXTGLOB_GROUP, EXTGLOB_NEGATION))))),
@@ -800,7 +818,8 @@ module.exports = grammar({
               alias($._expansion_text, $.word),
               alias($._blank_expansion_text, $.word),
               alias($._angle_text, $.word),
-              $._quoted_or_expansion
+              $._quoted_or_expansion,
+              alias(sym('_bare_dollar'), $.word)
             )
           )
         )
@@ -1025,6 +1044,15 @@ module.exports = grammar({
     comment: () => choice(token(prec(-10, /#.*/)), sym('_backtick_comment')),
   },
 });
+
+/**
+ * The scanner ends each word with an empty token, so what may follow the word does not multiply the states inside it.
+ *
+ * @param {any} rule
+ */
+function endedWord(rule) {
+  return seq(rule, sym('_word_end'));
+}
 
 /**
  * The parts that follow the first part of a word, each joined to the previous one; a `#` there is

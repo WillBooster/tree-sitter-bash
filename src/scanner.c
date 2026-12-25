@@ -40,6 +40,8 @@ enum TokenType {
     SUBSHELL_START,
     BRACE_SUBSTITUTION_END,
     ARITHMETIC_COMMAND_START,
+    WORD_END,
+    COMPOUND_NAME,
 };
 
 enum { COMMAND_CLOSER_PENDING = 1, ARITHMETIC_CLOSER = 2, SUBSHELL_CLOSER = 3 };
@@ -68,9 +70,6 @@ typedef struct {
     uint8_t backtick_depth;
     // The backquotes opened inside double quotes, where bash also removes the backslash before `"`.
     bool backtick_in_string;
-    // Internal tokens do not persist scanner state, so suppress concatenation only at the column immediately
-    // after a removed escape that follows whitespace, not after the expansion it introduces.
-    uint32_t separate_escape_column;
     Array(uint8_t) closers;
     // The regex group depth when each open substitution started, restored when it ends.
     Array(uint16_t) closer_regex_depths;
@@ -307,20 +306,18 @@ static unsigned decode_varint(const char *in, unsigned available, int32_t *c) {
 }
 
 // Serialized layout: empty (0 bytes) when every field is at its reset value; otherwise the boolean flags byte, a
-// section mask byte, and the active sections in bit order: backquote saved depths (two uint16s), separate-escape
-// column (uint32), regex depth (uint16), open substitutions (uint16 count,
-// one byte each, then saved regex depths as uint16), and heredocs (uint8 count, then flags, uint16 depth, uint16
-// delimiter length, and varint code points). `SCANNER_HEADER_SIZE + 1` bounds the fixed overhead when all sections
+// section mask byte, and the active sections in bit order: backquote saved depths (two uint16s), regex depth
+// (uint16), open substitutions (uint16 count, one byte each, then saved regex depths as uint16), and heredocs (uint8
+// count, then flags, uint16 depth, uint16 delimiter length, and varint code points). `SCANNER_HEADER_SIZE + 1` bounds the fixed overhead when all sections
 // are active so `serialized_size` never underestimates a later non-allocating state change.
 enum {
     SECTION_BACKTICK = 1 << 0,
     SECTION_BACKTICK_IN_STRING = 1 << 1,
-    SECTION_SEPARATE_ESCAPE = 1 << 2,
-    SECTION_REGEX_DEPTH = 1 << 3,
-    SECTION_CLOSERS = 1 << 4,
-    SECTION_HEREDOCS = 1 << 5,
+    SECTION_REGEX_DEPTH = 1 << 2,
+    SECTION_CLOSERS = 1 << 3,
+    SECTION_HEREDOCS = 1 << 4,
 };
-#define SCANNER_HEADER_SIZE (2 + sizeof(uint32_t) + 4 * sizeof(uint16_t))
+#define SCANNER_HEADER_SIZE (2 + 4 * sizeof(uint16_t))
 #define CLOSER_SIZE (1 + sizeof(uint16_t))
 #define HEREDOC_HEADER_SIZE (3 + 2 * sizeof(uint16_t))
 
@@ -346,7 +343,6 @@ static void scanner_reset(Scanner *scanner) {
     array_clear(&scanner->heredoc_delimiters);
     scanner->backtick_depth = 0;
     scanner->backtick_in_string = false;
-    scanner->separate_escape_column = 0;
     array_clear(&scanner->closers);
     array_clear(&scanner->closer_regex_depths);
     scanner->backtick_closers = 0;
@@ -1102,7 +1098,7 @@ static bool continue_word(Scanner *scanner, TSLexer *lexer, bool consumed, bool 
         return false;
     }
     lexer->mark_end(lexer);
-    lexer->result_symbol = EXTGLOB_PREFIX;
+    lexer->result_symbol = before_array ? COMPOUND_NAME : EXTGLOB_PREFIX;
     return true;
 }
 
@@ -1270,51 +1266,57 @@ static bool is_closing_reserved_word(const char word[4]) {
     return false;
 }
 
-static bool consume_further_word_continuations(TSLexer *lexer, enum TokenType concat);
+static bool word_goes_on(Scanner *scanner, TSLexer *lexer, bool regex);
 
-// After a line continuation inside a word: bash removes every backslash-newline before it splits words, so
-// further continuations right after this one are part of the token (`a\` + `\` + `b` is `ab`), which is a
-// concatenation if the word continues on the next line. Otherwise the continuations themselves are the token,
-// so that whatever follows them is lexed as it would be without them.
-static bool finish_word_continuations(Scanner *scanner, TSLexer *lexer, enum TokenType concat, bool regex) {
-    if (consume_further_word_continuations(lexer, concat)) {
-        return true;
-    }
-    int32_t c = lexer->lookahead;
-    if (c == '<' || c == '>') {
-        advance(lexer);
-        if (lexer->lookahead == '(') {
-            lexer->result_symbol = concat;
-            return true;
-        }
-        scanner->after_line_break = true;
-        lexer->result_symbol = LINE_CONTINUATION;
-    } else if (at_eof(lexer) || (ends_word(c, regex) && !(regex && scanner->regex_depth > 0)) ||
-               (c == '`' && scanner->backtick_depth > 0)) {
-        scanner->after_line_break = true;
-        lexer->result_symbol = LINE_CONTINUATION;
+// Right after a part of a word: the concatenation with the next part, or the end of the word.
+static bool scan_word_boundary(Scanner *scanner, TSLexer *lexer, bool regex) {
+    TSLexerCheckpoint start;
+    lexer->mark_end(lexer);
+    lexer->get_mark_end_checkpoint(lexer, &start);
+    if (word_goes_on(scanner, lexer, regex)) {
+        lexer->result_symbol = regex ? REGEX_CONCAT : CONCAT;
     } else {
-        lexer->result_symbol = concat;
+        lexer->mark_end_at(lexer, &start);
+        lexer->result_symbol = WORD_END;
     }
     return true;
 }
 
-static bool consume_further_word_continuations(TSLexer *lexer, enum TokenType concat) {
+// Bash removes every backslash-newline before it splits words, so the ones here are part of the concatenation if the
+// word continues on the next line (`a\` + `\` + `b` is `ab`).
+static bool word_goes_on(Scanner *scanner, TSLexer *lexer, bool regex) {
     while (lexer->lookahead == '\\') {
         advance(lexer);
+        // Bash drops a backslash at the end of input like a continuation.
         if (at_eof(lexer)) {
-            lexer->mark_end(lexer);
-            lexer->result_symbol = LINE_CONTINUATION;
+            return false;
+        }
+        if (scanner->backtick_depth > 0 && !regex) {
+            BackquotedBackslashes run = read_backquoted_run(scanner, lexer, 1, false);
+            if (!run.joined || !run.empty) {
+                return true;
+            }
+        } else if (lexer->lookahead == '\n') {
+            advance(lexer);
+        } else {
             return true;
         }
-        if (lexer->lookahead != '\n') {
-            lexer->result_symbol = concat;
-            return true;
-        }
-        advance(lexer);
         lexer->mark_end(lexer);
     }
-    return false;
+    int32_t c = lexer->lookahead;
+    if (at_eof(lexer)) {
+        return false;
+    }
+    // A parenthesized group of a regex holds blanks and metacharacters.
+    if (regex && scanner->regex_depth > 0) {
+        return true;
+    }
+    if (c == '<' || c == '>') {
+        // Like bash, `a<(cmd)` is one word.
+        advance(lexer);
+        return lexer->lookahead == '(';
+    }
+    return !ends_word(c, regex) && !(c == '`' && scanner->backtick_depth > 0);
 }
 
 // After `$`, a bare dollar sign unless it begins an expansion or a quote.
@@ -1499,9 +1501,6 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
     scanner->after_line_break = false;
     bool heredoc_line_start = scanner->heredoc_line_start;
     scanner->heredoc_line_start = false;
-    bool after_separate_escape = scanner->separate_escape_column != 0 &&
-                                 scanner->separate_escape_column == lexer->get_column(lexer);
-    scanner->separate_escape_column = 0;
 
     if (scanner->terminator_owed) {
         scanner->terminator_owed = false;
@@ -1514,6 +1513,10 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
     if (!error_recovery && valid_symbols[ARITHMETIC_JOIN] && starts_joined_arithmetic_part(scanner, first)) {
         lexer->result_symbol = ARITHMETIC_JOIN;
         return true;
+    }
+
+    if (!error_recovery && valid_symbols[WORD_END]) {
+        return scan_word_boundary(scanner, lexer, valid_symbols[REGEX_CONCAT]);
     }
 
     // Counted before a heredoc body may start, so a newline right after `$(` is inside it.
@@ -1553,7 +1556,7 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
     }
 
     // Blanks, metacharacters, and newlines inside a regex group are part of the regex.
-    bool in_regex_group = scanner->regex_depth > 0 && (valid_symbols[REGEX] || valid_symbols[REGEX_CONCAT]);
+    bool in_regex_group = scanner->regex_depth > 0 && valid_symbols[REGEX];
 
     if (scanner->heredocs.size > 0) {
         int32_t next = next_heredoc_index(scanner);
@@ -1590,80 +1593,12 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
         return scan_redirect_destination_start(lexer);
     }
 
-    // The right side of `=~` joins its parts with a concatenation of its own, since `(` and `|` continue
-    // it and a group continues it up to its matching `)`.
-    bool regex = valid_symbols[REGEX_CONCAT] && !valid_symbols[CONCAT];
-    enum TokenType concat = regex ? REGEX_CONCAT : CONCAT;
-    bool can_concat = valid_symbols[CONCAT] || regex;
-
     if (valid_symbols[STRING_CONTENT] && lexer->lookahead != '`') {
         return scan_string_content(scanner, lexer, valid_symbols);
     }
 
     if (valid_symbols[HEREDOC_START] && scanner->heredocs.size > 0) {
         return scan_heredoc_start(scanner, lexer);
-    }
-
-    if (regex && scanner->regex_depth > 0 && !is_eof && first != '\\') {
-        lexer->result_symbol = REGEX_CONCAT;
-        return true;
-    }
-
-    // A line continuation after a blank separates words, so nothing concatenates at the start of the
-    // next line. The column costs a scan back to the line start, so it is computed only right after
-    // such a continuation and only where a concatenation could start; a concatenation then clears the
-    // flag, which bounds the scans to one per continuation.
-
-    // Like bash, `a<(cmd)` is one word. `<` and `>` end a word part otherwise, so the concatenation
-    // needs a look at the next character, and a `<<` read along the way is scanned as a heredoc arrow.
-    if (can_concat && (first == '<' || first == '>') && !after_separate_escape &&
-        !(after_line_break && lexer->get_column(lexer) == 0)) {
-        lexer->mark_end(lexer);
-        advance(lexer);
-        if (lexer->lookahead == '(') {
-            lexer->result_symbol = concat;
-            return true;
-        }
-        if (first == '<' && (valid_symbols[HEREDOC_ARROW] || valid_symbols[HEREDOC_ARROW_DASH])) {
-            return scan_heredoc_arrow_after_first(scanner, lexer, valid_symbols);
-        }
-        return false;
-    }
-
-    if (can_concat && !is_eof && (!ends_word(first, regex) || (regex && scanner->regex_depth > 0)) &&
-        !after_separate_escape && !(after_line_break && lexer->get_column(lexer) == 0)) {
-        int32_t c = first;
-        if (c == '\\' && lexer->lookahead == '\\') {
-            // A backslash-newline joins lines, so the word continues only if the next line does.
-            lexer->mark_end(lexer);
-            advance(lexer);
-            // Bash drops a backslash at the end of input like a continuation.
-            if (at_eof(lexer)) {
-                lexer->mark_end(lexer);
-                lexer->result_symbol = LINE_CONTINUATION;
-                return true;
-            }
-            if (scanner->backtick_depth > 0 && !regex) {
-                BackquotedBackslashes run = read_backquoted_run(scanner, lexer, 1, false);
-                if (run.joined && run.empty) {
-                    lexer->mark_end(lexer);
-                    return finish_word_continuations(scanner, lexer, concat, false);
-                }
-                lexer->result_symbol = concat;
-                return true;
-            }
-            if (lexer->lookahead != '\n') {
-                lexer->result_symbol = concat;
-                return true;
-            }
-            advance(lexer);
-            lexer->mark_end(lexer);
-            return finish_word_continuations(scanner, lexer, concat, regex);
-        }
-        if (c != '`' || scanner->backtick_depth == 0) {
-            lexer->result_symbol = concat;
-            return true;
-        }
     }
 
     if (valid_symbols[EMPTY_VALUE]) {
@@ -1709,7 +1644,6 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
             }
             skip(lexer);
         } else if (lexer->lookahead == '\\') {
-            bool separate_escape = first != '\\' || (after_line_break && lexer->get_column(lexer) == 0);
             // A continuation is returned as a token, since tree-sitter's lexer cannot always resume
             // after one; a backslash escaping a word's first character can only start an extglob prefix
             // (`\foo@($x)`), and the word token handles it otherwise.
@@ -1723,13 +1657,7 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
             }
             if (scanner->backtick_depth > 0 &&
                 (lexer->lookahead == '\\' || classify_backslash_run(scanner, 1, lexer->lookahead) == RUN_REMOVES_LAST)) {
-                if (!scan_backquoted_backslashes(scanner, lexer, valid_symbols)) {
-                    return false;
-                }
-                scanner->separate_escape_column = lexer->result_symbol == BACKQUOTE_ESCAPE && separate_escape
-                                                      ? lexer->get_column(lexer)
-                                                      : 0;
-                return true;
+                return scan_backquoted_backslashes(scanner, lexer, valid_symbols);
             }
             if (valid_symbols[EXTGLOB_PREFIX]) {
                 advance(lexer);
@@ -1856,10 +1784,10 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
     }
 
     // Bash reads a reserved word right after a compound command without a separator (`if (x) then`,
-    // `{ (y) }`), so a zero-width terminator is returned before one there. After a word, the reserved
-    // word would be an argument instead; a possible concatenation shows that a word just ended. This
-    // check comes last because it consumes input even when it finds no reserved word.
-    if (valid_symbols[NEWLINE] && !valid_symbols[CONCAT] && at_closing_reserved_word(lexer)) {
+    // `{ (y) }`), so a zero-width terminator is returned before one there. Where a word may follow, the
+    // reserved word is an argument instead. This check comes last because it consumes input even when it
+    // finds no reserved word.
+    if (valid_symbols[NEWLINE] && !valid_symbols[EXTGLOB_PREFIX] && at_closing_reserved_word(lexer)) {
         lexer->result_symbol = NEWLINE;
         return true;
     }
@@ -1916,7 +1844,6 @@ unsigned tree_sitter_bash_external_scanner_serialize(void *payload, char *buffer
     uint8_t flags = (uint8_t)(scanner->terminator_owed | scanner->after_line_break << 1 | scanner->heredoc_line_start << 2);
     uint8_t sections = (scanner->backtick_depth > 0 ? SECTION_BACKTICK : 0) |
                        (scanner->backtick_in_string ? SECTION_BACKTICK_IN_STRING : 0) |
-                       (scanner->separate_escape_column != 0 ? SECTION_SEPARATE_ESCAPE : 0) |
                        (scanner->regex_depth != 0 ? SECTION_REGEX_DEPTH : 0) |
                        (scanner->closers.size > 0 ? SECTION_CLOSERS : 0) |
                        (scanner->heredocs.size > 0 ? SECTION_HEREDOCS : 0);
@@ -1929,9 +1856,6 @@ unsigned tree_sitter_bash_external_scanner_serialize(void *payload, char *buffer
     if (sections & SECTION_BACKTICK) {
         write_bytes(buffer, &size, &scanner->backtick_closers, sizeof(scanner->backtick_closers));
         write_bytes(buffer, &size, &scanner->backtick_regex_depth, sizeof(scanner->backtick_regex_depth));
-    }
-    if (sections & SECTION_SEPARATE_ESCAPE) {
-        write_bytes(buffer, &size, &scanner->separate_escape_column, sizeof(scanner->separate_escape_column));
     }
     if (sections & SECTION_REGEX_DEPTH) {
         write_bytes(buffer, &size, &scanner->regex_depth, sizeof(scanner->regex_depth));
@@ -1996,10 +1920,6 @@ static bool deserialize_scalars(Scanner *scanner, uint8_t sections, const char *
     if ((sections & SECTION_BACKTICK) &&
         (!read_bytes(&scanner->backtick_closers, sizeof(scanner->backtick_closers), buffer, length, size) ||
          !read_bytes(&scanner->backtick_regex_depth, sizeof(scanner->backtick_regex_depth), buffer, length, size))) {
-        return false;
-    }
-    if ((sections & SECTION_SEPARATE_ESCAPE) &&
-        !read_bytes(&scanner->separate_escape_column, sizeof(scanner->separate_escape_column), buffer, length, size)) {
         return false;
     }
     return !(sections & SECTION_REGEX_DEPTH) ||
