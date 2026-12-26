@@ -2,7 +2,6 @@
 #include "tree_sitter/parser.h"
 
 #include <string.h>
-#include <wctype.h>
 
 // Must match the order of `externals` in grammar.js.
 enum TokenType {
@@ -134,12 +133,13 @@ static inline bool is_ascii_lower(int32_t c) { return (uint32_t)(c - 'a') < 26; 
 
 static inline bool is_ascii_alpha(int32_t c) { return ((uint32_t)(c | 0x20) - 'a') < 26; }
 
+// `iswalpha` would follow the locale natively and accept all of Unicode in Wasm, while bash accepts only ASCII names.
 static inline bool is_name_start(int32_t c) {
-    return (uint32_t)c < 0x80 ? is_ascii_alpha(c) || c == '_' : c >= 0x80 && iswalpha(c);
+    return is_ascii_alpha(c) || c == '_';
 }
 
 static inline bool is_name_char(int32_t c) {
-    return (uint32_t)c < 0x80 ? is_ascii_alpha(c) || is_ascii_digit(c) || c == '_' : c >= 0x80 && iswalnum(c);
+    return is_name_start(c) || is_ascii_digit(c);
 }
 
 // Whether `$` followed by `c` begins an expansion inside double quotes or a heredoc body.

@@ -1552,3 +1552,40 @@ printf '%s\n' "$normal"
     (string
       (simple_expansion
         (variable_name)))))
+
+================================================================================
+Only ASCII letters make a name
+================================================================================
+
+é=1
+xé=1
+echo $é "$変数 $２"
+cat <<EOF
+$é
+EOF
+
+--------------------------------------------------------------------------------
+
+(program
+  (command
+    (command_name
+      (word)))
+  (command
+    (command_name
+      (word)))
+  (command
+    (command_name
+      (word))
+    (concatenation
+      (word)
+      (word))
+    (string
+      (string_content)))
+  (command
+    (command_name
+      (word))
+    (heredoc_redirect
+      (heredoc_start)))
+  (heredoc_body
+    (heredoc_content)
+    (heredoc_end)))
