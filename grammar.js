@@ -182,6 +182,9 @@ module.exports = grammar({
     $._compound_command,
     $._word,
     $._word_part,
+    $._quoted_or_expansion,
+    $._pipeline_element,
+    $._redirect,
   ],
 
   word: ($) => $.word,
@@ -641,15 +644,7 @@ module.exports = grammar({
         // Literal text that the scanner ends before a structured extglob group (`foo@($x)`).
         alias(sym('_extglob_prefix'), $.word),
         $.extglob_pattern,
-        $.string,
-        $.raw_string,
-        $.ansi_c_string,
-        $.translated_string,
-        $.simple_expansion,
-        $.expansion,
-        $.command_substitution,
-        $.arithmetic_expansion,
-        $.process_substitution,
+        $._quoted_or_expansion,
         alias(sym('_bare_dollar'), $.word)
       ),
 
