@@ -3177,39 +3177,7 @@
         },
         {
           "type": "SYMBOL",
-          "name": "string"
-        },
-        {
-          "type": "SYMBOL",
-          "name": "raw_string"
-        },
-        {
-          "type": "SYMBOL",
-          "name": "ansi_c_string"
-        },
-        {
-          "type": "SYMBOL",
-          "name": "translated_string"
-        },
-        {
-          "type": "SYMBOL",
-          "name": "simple_expansion"
-        },
-        {
-          "type": "SYMBOL",
-          "name": "expansion"
-        },
-        {
-          "type": "SYMBOL",
-          "name": "command_substitution"
-        },
-        {
-          "type": "SYMBOL",
-          "name": "arithmetic_expansion"
-        },
-        {
-          "type": "SYMBOL",
-          "name": "process_substitution"
+          "name": "_quoted_or_expansion"
         },
         {
           "type": "ALIAS",
@@ -5961,7 +5929,10 @@
     "_command_statement",
     "_compound_command",
     "_word",
-    "_word_part"
+    "_word_part",
+    "_quoted_or_expansion",
+    "_pipeline_element",
+    "_redirect"
   ],
   "supertypes": [
     "_statement",
