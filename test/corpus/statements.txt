@@ -747,13 +747,14 @@ y ->B(-
 --------------------------------------------------------------------------------
 
 (program
+  (command
+    name: (command_name
+      (word))
+    argument: (word)
+    redirect: (file_redirect
+      destination: (word)))
+  (MISSING ";")
   (ERROR
-    (command
-      name: (command_name
-        (word))
-      argument: (word)
-      redirect: (file_redirect
-        destination: (word)))
     (command
       name: (command_name
         (word)))))

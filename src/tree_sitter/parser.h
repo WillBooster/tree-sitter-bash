@@ -42,12 +42,15 @@ typedef struct {
   bool named;
   bool supertype;
   bool immediate;
+  // A hidden rule for an end that several productions of a rule share. It is always a last child.
+  bool shared_tail;
 } TSSymbolMetadata;
 
 #define TS_SYMBOL_METADATA_VISIBLE 0x01u
 #define TS_SYMBOL_METADATA_NAMED 0x02u
 #define TS_SYMBOL_METADATA_SUPERTYPE 0x04u
 #define TS_SYMBOL_METADATA_IMMEDIATE 0x08u
+#define TS_SYMBOL_METADATA_SHARED_TAIL 0x10u
 
 #define TS_LANGUAGE_FLAG_WASM 0x01u
 #define TS_LANGUAGE_FLAG_UNPARSEABLE 0x02u
