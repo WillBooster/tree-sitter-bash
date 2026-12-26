@@ -36,7 +36,7 @@ The parser carries the ABI number of WillBooster/tree-sitter (`0x57420016`), so 
 original tree-sitter runtime and WillBooster runtimes prior to 56.0.0 reject it:
 
 ```sh
-npm install @willbooster/tree-sitter-bash @willbooster/web-tree-sitter@^56.0.0
+npm install @willbooster/tree-sitter-bash @willbooster/web-tree-sitter
 ```
 
 In Node.js and Bun, load the grammar from its path:
