@@ -31,11 +31,11 @@ const WORD_BREAKS = [
   String.raw`\\`,
 ];
 
-// Extglob groups nest (`@(a|+([0-9]))`); a regular expression expresses a fixed depth, and three levels
-// cover every nested pattern in the example corpora.
-// The depth must match EXTGLOB_LITERAL_DEPTH in src/scanner.c.
-const EXTGLOB_GROUP = extglobGroup('[?*+@]', 3);
-const EXTGLOB_NEGATION = extglobGroup('!', 3);
+// Keep flat literal groups in a word, including blanks and punctuation in bracket expressions.
+// scan_extglob_group must stop at the same nested groups, quotes and expansions.
+const EXTGLOB_BODY = /\(([^()\\$`'"]|\\.)*\)/;
+const EXTGLOB_GROUP = seq(/[?*+@]/, EXTGLOB_BODY);
+const EXTGLOB_NEGATION = seq('!', EXTGLOB_BODY);
 
 // Text inside `${…}` and subscripts stops before `<(`/`>(`, so a process substitution there is parsed.
 const EXPANSION_TEXT_BREAKS = ['}', '$', '`', '"', "'", String.raw`\\`, '<', '>'];
@@ -185,6 +185,8 @@ module.exports = grammar({
     $._quoted_or_expansion,
     $._pipeline_element,
     $._redirect,
+    $._substitution_tail,
+    $._statements_tail,
   ],
 
   word: ($) => $.word,
@@ -658,9 +660,6 @@ module.exports = grammar({
         )
       ),
 
-    // A `#` inside a word (`a$b#c`) is literal; only a `#` that begins a word starts a comment.
-    // A group whose alternatives hold expansions (`@($(cmd)|b)`); a literal group stays inside a
-    // `word`, whose token is longer than the group's opening token.
     extglob_pattern: ($) =>
       seq(
         field(
@@ -1077,23 +1076,4 @@ function noneOf(...characters) {
 // The units of text inside `${…}`: a character, a run of `<`/`>` not before `(`, and an escape.
 function expansionTextUnits() {
   return [noneOf(...EXPANSION_TEXT_BREAKS), seq(/[<>]+/, noneOf('(', ...EXPANSION_TEXT_BREAKS)), /\\(.|\n)/];
-}
-
-/**
- * A regular expression matching a literal extglob group opened by `prefix`, whose body may contain
- * groups nested up to `depth` levels.
- *
- * @param {string} prefix
- * @param {number} depth
- * @returns {RegExp}
- */
-function extglobGroup(prefix, depth) {
-  // Quotes and expansions are left to `extglob_pattern`, which parses them. Blanks and newlines are
-  // part of a group, as bash's extglob lexer keeps them in the word.
-  const literal = '[^()\\\\$`\'"]';
-  let body = `(?:${literal}|\\\\.)`;
-  for (let level = 1; level < depth; level++) {
-    body = `(?:${literal}|\\\\.|[?*+@!]\\(${body}*\\))`;
-  }
-  return new RegExp(`${prefix}\\(${body}*\\)`);
 }

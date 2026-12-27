@@ -28,15 +28,19 @@ test.each([
 ])('parses large %s inputs with proportional growth', { timeout: 60_000 }, (_, script, expectedError = false) => {
   const small = script(4000);
   const large = script(40_000);
+  parseCpuTime(small, expectedError);
   parseCpuTime(large, expectedError);
-  parseCpuTime(large, expectedError);
-  let smallFastest = Infinity;
-  let largeFastest = Infinity;
-  for (let run = 0; run < 5; run++) {
-    smallFastest = Math.min(smallFastest, parseCpuTime(small, expectedError));
-    largeFastest = Math.min(largeFastest, parseCpuTime(large, expectedError));
+  const samples = [];
+  let passing = 0;
+  // Time each pair back to back because independent minima can mix Wasm compilation tiers.
+  for (let run = 0; run < 5 && passing < 3; run++) {
+    const smallTime = parseCpuTime(small, expectedError);
+    const largeTime = parseCpuTime(large, expectedError);
+    const ratio = largeTime / smallTime;
+    samples.push({ smallTime, largeTime, ratio });
+    if (ratio < 18) passing++;
   }
-  expect(largeFastest / smallFastest).toBeLessThan(18);
+  expect(passing, `parse CPU microseconds: ${JSON.stringify(samples)}`).toBe(3);
 });
 
 function parseCpuTime(script: string, expectedError = false): number {
