@@ -32,7 +32,6 @@ test.each([
   parseCpuTime(large, expectedError);
   const samples = [];
   let passing = 0;
-  // Time each pair back to back because independent minima can mix Wasm compilation tiers.
   for (let run = 0; run < 5 && passing < 3; run++) {
     const smallTime = parseCpuTime(small, expectedError);
     const largeTime = parseCpuTime(large, expectedError);
@@ -48,8 +47,7 @@ function parseCpuTime(script: string, expectedError = false): number {
   let parses = 0;
   let elapsed = 0;
   let mismatches = 0;
-  // Linux thread CPU accounting can advance in millisecond steps. Batch short parses so the fastest
-  // sample cannot win by falling between accounting updates and distort the growth ratio.
+  // A single short parse can fall between Linux thread CPU clock ticks and skew the ratio for this pair.
   do {
     const tree = parse(script);
     if (tree.rootNode.hasError !== expectedError) mismatches++;
