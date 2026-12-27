@@ -1005,48 +1005,28 @@ static inline bool is_extglob_operator(int32_t c) { return c == '?' || c == '*' 
 
 typedef enum { GROUP_LITERAL, GROUP_STRUCTURED, GROUP_UNSUPPORTED } GroupKind;
 
-// From the `(` of an extglob group, reads to its matching `)`: a group holding quotes or expansions
-// is parsed as `extglob_pattern`, while the word token keeps literal ones.
-// The nesting depth up to which grammar.js's word token lexes a literal group (`extglobGroup(…, 3)`);
-// a deeper group is parsed as `extglob_pattern`.
-#define EXTGLOB_LITERAL_DEPTH 3
-
-static GroupKind scan_extglob_escape(TSLexer *lexer);
-
 static GroupKind scan_extglob_group(TSLexer *lexer) {
-    uint32_t depth = 0;
+    advance(lexer);
     while (!at_eof(lexer)) {
         int32_t c = lexer->lookahead;
-        if (c == '$' || c == '`' || c == '\'' || c == '"') {
+        if (c == '(' || c == '$' || c == '`' || c == '\'' || c == '"') {
             return GROUP_STRUCTURED;
         }
         advance(lexer);
+        if (c == ')') {
+            return GROUP_LITERAL;
+        }
         if (c == '\\') {
-            GroupKind escaped = scan_extglob_escape(lexer);
-            if (escaped != GROUP_LITERAL) {
-                return escaped;
+            if (at_eof(lexer)) {
+                return GROUP_UNSUPPORTED;
             }
-        } else if (c == '(') {
-            if (++depth > EXTGLOB_LITERAL_DEPTH) {
+            if (lexer->lookahead == '\n') {
                 return GROUP_STRUCTURED;
             }
-        } else if (c == ')' && --depth == 0) {
-            return GROUP_LITERAL;
+            advance(lexer);
         }
     }
     return GROUP_UNSUPPORTED;
-}
-
-static GroupKind scan_extglob_escape(TSLexer *lexer) {
-    // The word token's literal groups cannot hold a line continuation.
-    if (at_eof(lexer)) {
-        return GROUP_UNSUPPORTED;
-    }
-    if (lexer->lookahead == '\n') {
-        return GROUP_STRUCTURED;
-    }
-    advance(lexer);
-    return GROUP_LITERAL;
 }
 
 static bool continue_word(Scanner *scanner, TSLexer *lexer, bool consumed, bool rewritten);

@@ -411,9 +411,18 @@ echo @(a|@(b|c)) x@(ab|+([^/]))/..?(/) !(a|!(b))
   (command
     name: (command_name
       (word))
-    argument: (word)
-    argument: (word)
-    argument: (word)))
+    argument: (extglob_pattern
+      alternative: (word)
+      alternative: (word))
+    argument: (concatenation
+      (word)
+      (extglob_pattern
+        alternative: (word)
+        alternative: (word))
+      (word))
+    argument: (extglob_pattern
+      alternative: (word)
+      alternative: (word))))
 
 ================================================================================
 Closing characters inside substitutions
@@ -1152,8 +1161,18 @@ echo x@(a|@(b|@(c|@(d|e)))) x@(a|@(b|@(c|d)))
       (word)
       (extglob_pattern
         alternative: (word)
-        alternative: (word)))
-    argument: (word)))
+        alternative: (extglob_pattern
+          alternative: (word)
+          alternative: (extglob_pattern
+            alternative: (word)
+            alternative: (word)))))
+    argument: (concatenation
+      (word)
+      (extglob_pattern
+        alternative: (word)
+        alternative: (extglob_pattern
+          alternative: (word)
+          alternative: (word))))))
 
 ================================================================================
 Command substitutions that start with a subshell
