@@ -6,7 +6,6 @@ import path from 'node:path';
 import { Language, type Node, Parser, type Tree } from '@willbooster/web-tree-sitter';
 
 const Root = path.join(import.meta.dirname, '../../..');
-// The Wasm build is the one the package ships.
 const WasmPath = path.join(Root, 'tree-sitter-bash.wasm');
 
 // Rebuilding here would race with other test files loading the Wasm build, so a stale one is reported.
@@ -21,7 +20,7 @@ await Parser.init();
 const parser = new Parser();
 parser.setLanguage(await Language.load(WasmPath));
 
-// The tree lives in the Wasm heap, so the caller must `delete()` it.
+/** The caller must delete the tree to free its Wasm memory. */
 export function parse(script: string): Tree {
   const tree = parser.parse(script);
   if (!tree) throw new Error('The parser returned no tree');
@@ -64,7 +63,6 @@ export class Oracle {
     try {
       return this.compareAt(script, scriptPath, logPath);
     } finally {
-      // Removed per run, so cleanup time does not grow with the number of scripts.
       fs.rmSync(scriptPath, { force: true });
       fs.rmSync(logPath, { force: true, maxRetries: 3, recursive: true });
     }
@@ -72,9 +70,6 @@ export class Oracle {
 
   private compareAt(script: string, scriptPath: string, logPath: string): Outcome {
     fs.writeFileSync(scriptPath, script);
-    const syntax = spawnSync(this.bash, ['-n', scriptPath], { encoding: 'utf8', stdio: ['ignore', 'ignore', 'pipe'] });
-    if (syntax.status !== 0) return { kind: 'invalid', reason: syntax.stderr };
-
     fs.mkdirSync(logPath);
     // Jobs and process substitutions may still run `c` after the script ends. Every process of the script inherits the
     // last descriptor, which no generated redirection names, and `spawnSync` returns once all of them have closed it.
@@ -90,14 +85,18 @@ export class Oracle {
       spawnSync('pkill', ['-f', scriptPath]);
       return { kind: 'invalid', reason: `bash did not finish: ${run.error.message}` };
     }
-    // Any error means that some command did not run as generated; `bash -n` also skips the bodies of
-    // command substitutions, whose syntax errors show up only here. `time` reports, warnings about
-    // heredocs that reach the end of input, and the unterminated quote of a generated `"`: '`"` are
-    // expected.
+    // A valid script can end in a false condition. Only recheck syntax when the exit status is ambiguous.
+    if (run.status !== 0) {
+      const syntax = spawnSync(this.bash, ['-n', scriptPath], {
+        encoding: 'utf8',
+        stdio: ['ignore', 'ignore', 'pipe'],
+      });
+      if (syntax.status !== 0) return { kind: 'invalid', reason: syntax.stderr };
+    }
+    // Syntax errors in substitutions can leave the script's exit status at zero. Bash also reports
+    // timings, heredoc warnings and an unterminated quote for each deliberately truncated backquote.
     const { stderr } = run;
     const lines = stderr.split('\n').filter((line) => line && !/^(real|user|sys)\s|warning: here-document/u.test(line));
-    // Each generated quote cut short by a backquote runs once and reports once; any other report means
-    // that a substitution body bash could not parse did not run.
     const cutShortQuotes = script.split(/"`: '`"|"`'`"/u).length - 1;
     const unterminated = lines.filter((line) => line.endsWith("looking for matching `''")).length;
     if (lines.length > unterminated || unterminated > cutShortQuotes) return { kind: 'invalid', reason: stderr };
@@ -106,8 +105,7 @@ export class Oracle {
     const tree = parse(script);
     try {
       const details: string[] = [];
-      if (tree.rootNode.hasError)
-        details.push('the tree has ERROR or MISSING nodes although bash -n accepts the script');
+      if (tree.rootNode.hasError) details.push('the tree has ERROR or MISSING nodes although bash accepts the script');
       details.push(...diffInvocations(executed, collectInvocations(tree.rootNode)));
       if (details.length === 0) return { kind: 'match' };
       return { kind: 'mismatch', details, stderr, tree: tree.rootNode.toString() };
@@ -117,7 +115,6 @@ export class Oracle {
   }
 }
 
-// Every run of `c`, grouped by its first word; each id runs once in a generated script.
 function readInvocations(directory: string): Map<string, string[][]> {
   const invocations = new Map<string, string[][]>();
   for (const name of fs.readdirSync(directory)) {
@@ -128,8 +125,6 @@ function readInvocations(directory: string): Map<string, string[][]> {
   return invocations;
 }
 
-// Every `c` command in the tree, grouped by its first word, wherever it is: substitutions, heredoc
-// bodies, and function bodies included.
 function collectInvocations(root: Node): Map<string, Invocation[]> {
   const invocations = new Map<string, Invocation[]>();
   const visit = (node: Node): void => {
@@ -172,7 +167,6 @@ function diffInvocations(executed: Map<string, string[][]>, parsed: Map<string, 
   return details;
 }
 
-// The word after quote removal when it holds no expansion; `undefined` otherwise.
 function literalValue(node: Node): string | undefined {
   switch (node.type) {
     case 'word': {
