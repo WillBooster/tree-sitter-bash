@@ -959,19 +959,9 @@ module.exports = grammar({
         [PREC.COMMA, token.nonkeyword(',')],
         [
           PREC.ASSIGN,
-          choice(
-            token.nonkeyword('='),
-            token.nonkeyword('+='),
-            token.nonkeyword('-='),
-            token.nonkeyword('*='),
-            token.nonkeyword('/='),
-            token.nonkeyword('%='),
-            token.nonkeyword('**='),
-            token.nonkeyword('<<='),
-            token.nonkeyword('>>='),
-            token.nonkeyword('&='),
-            token.nonkeyword('^='),
-            token.nonkeyword('|=')
+          alias(
+            token.nonkeyword(choice('=', '+=', '-=', '*=', '/=', '%=', '**=', '<<=', '>>=', '&=', '^=', '|=')),
+            sym('assignment_operator')
           ),
         ],
         [PREC.LOGICAL_OR, token.nonkeyword('||')],

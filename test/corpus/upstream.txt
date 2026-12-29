@@ -2668,6 +2668,7 @@ soft_errors_count=$[soft_errors_count + 1]
   (arithmetic_command
     (binary_expression
       left: (variable_name)
+      operator: (assignment_operator)
       right: (number)))
   (command
     name: (command_name
@@ -2675,6 +2676,7 @@ soft_errors_count=$[soft_errors_count + 1]
     argument: (arithmetic_expansion
       (binary_expression
         left: (variable_name)
+        operator: (assignment_operator)
         right: (number))))
   (command
     name: (command_name
@@ -3260,6 +3262,7 @@ done )
   (c_style_for_statement
     initializer: (binary_expression
       left: (variable_name)
+      operator: (assignment_operator)
       right: (number))
     condition: (binary_expression
       left: (variable_name)
@@ -3275,6 +3278,7 @@ done )
   (c_style_for_statement
     initializer: (binary_expression
       left: (variable_name)
+      operator: (assignment_operator)
       right: (number))
     condition: (binary_expression
       left: (variable_name)
@@ -3296,10 +3300,12 @@ done )
   (c_style_for_statement
     initializer: (binary_expression
       left: (variable_name)
+      operator: (assignment_operator)
       right: (number))
     condition: (binary_expression
       left: (binary_expression
         left: (variable_name)
+        operator: (assignment_operator)
         right: (binary_expression
           left: (simple_expansion
             (variable_name))
@@ -3322,6 +3328,7 @@ done )
   (c_style_for_statement
     initializer: (binary_expression
       left: (variable_name)
+      operator: (assignment_operator)
       right: (number))
     update: (postfix_expression
       (variable_name))
@@ -3344,10 +3351,13 @@ done )
   (c_style_for_statement
     initializer: (binary_expression
       left: (variable_name)
+      operator: (assignment_operator)
       right: (binary_expression
         left: (variable_name)
+        operator: (assignment_operator)
         right: (binary_expression
           left: (variable_name)
+          operator: (assignment_operator)
           right: (number))))
     condition: (binary_expression
       left: (binary_expression
@@ -3358,6 +3368,7 @@ done )
           left: (binary_expression
             left: (binary_expression
               left: (variable_name)
+              operator: (assignment_operator)
               right: (unary_expression
                 (number)))
             right: (command_substitution
@@ -3383,6 +3394,7 @@ done )
             right: (number)))))
     update: (binary_expression
       left: (variable_name)
+      operator: (assignment_operator)
       right: (variable_name))
     body: (do_group
       (command
@@ -3398,10 +3410,13 @@ done )
     (c_style_for_statement
       initializer: (binary_expression
         left: (variable_name)
+        operator: (assignment_operator)
         right: (binary_expression
           left: (variable_name)
+          operator: (assignment_operator)
           right: (binary_expression
             left: (variable_name)
+            operator: (assignment_operator)
             right: (number))))
       condition: (binary_expression
         left: (binary_expression
@@ -3412,6 +3427,7 @@ done )
             left: (binary_expression
               left: (binary_expression
                 left: (variable_name)
+                operator: (assignment_operator)
                 right: (unary_expression
                   (number)))
               right: (command_substitution
@@ -3437,6 +3453,7 @@ done )
               right: (number)))))
       update: (binary_expression
         left: (variable_name)
+        operator: (assignment_operator)
         right: (variable_name))
       body: (do_group
         (command

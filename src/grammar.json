@@ -5147,93 +5147,65 @@
                 "type": "FIELD",
                 "name": "operator",
                 "content": {
-                  "type": "CHOICE",
-                  "members": [
-                    {
-                      "type": "NONKEYWORD_TOKEN",
-                      "content": {
-                        "type": "STRING",
-                        "value": "="
-                      }
-                    },
-                    {
-                      "type": "NONKEYWORD_TOKEN",
-                      "content": {
-                        "type": "STRING",
-                        "value": "+="
-                      }
-                    },
-                    {
-                      "type": "NONKEYWORD_TOKEN",
-                      "content": {
-                        "type": "STRING",
-                        "value": "-="
-                      }
-                    },
-                    {
-                      "type": "NONKEYWORD_TOKEN",
-                      "content": {
-                        "type": "STRING",
-                        "value": "*="
-                      }
-                    },
-                    {
-                      "type": "NONKEYWORD_TOKEN",
-                      "content": {
-                        "type": "STRING",
-                        "value": "/="
-                      }
-                    },
-                    {
-                      "type": "NONKEYWORD_TOKEN",
-                      "content": {
-                        "type": "STRING",
-                        "value": "%="
-                      }
-                    },
-                    {
-                      "type": "NONKEYWORD_TOKEN",
-                      "content": {
-                        "type": "STRING",
-                        "value": "**="
-                      }
-                    },
-                    {
-                      "type": "NONKEYWORD_TOKEN",
-                      "content": {
-                        "type": "STRING",
-                        "value": "<<="
-                      }
-                    },
-                    {
-                      "type": "NONKEYWORD_TOKEN",
-                      "content": {
-                        "type": "STRING",
-                        "value": ">>="
-                      }
-                    },
-                    {
-                      "type": "NONKEYWORD_TOKEN",
-                      "content": {
-                        "type": "STRING",
-                        "value": "&="
-                      }
-                    },
-                    {
-                      "type": "NONKEYWORD_TOKEN",
-                      "content": {
-                        "type": "STRING",
-                        "value": "^="
-                      }
-                    },
-                    {
-                      "type": "NONKEYWORD_TOKEN",
-                      "content": {
-                        "type": "STRING",
-                        "value": "|="
-                      }
+                  "type": "ALIAS",
+                  "content": {
+                    "type": "NONKEYWORD_TOKEN",
+                    "content": {
+                      "type": "CHOICE",
+                      "members": [
+                        {
+                          "type": "STRING",
+                          "value": "="
+                        },
+                        {
+                          "type": "STRING",
+                          "value": "+="
+                        },
+                        {
+                          "type": "STRING",
+                          "value": "-="
+                        },
+                        {
+                          "type": "STRING",
+                          "value": "*="
+                        },
+                        {
+                          "type": "STRING",
+                          "value": "/="
+                        },
+                        {
+                          "type": "STRING",
+                          "value": "%="
+                        },
+                        {
+                          "type": "STRING",
+                          "value": "**="
+                        },
+                        {
+                          "type": "STRING",
+                          "value": "<<="
+                        },
+                        {
+                          "type": "STRING",
+                          "value": ">>="
+                        },
+                        {
+                          "type": "STRING",
+                          "value": "&="
+                        },
+                        {
+                          "type": "STRING",
+                          "value": "^="
+                        },
+                        {
+                          "type": "STRING",
+                          "value": "|="
+                        }
+                      ]
                     }
-                  ]
+                  },
+                  "named": true,
+                  "value": "assignment_operator"
                 }
               },
               {

@@ -1379,6 +1379,7 @@ echo $(( 1$(echo 2) ))
   (arithmetic_command
     (binary_expression
       left: (variable_name)
+      operator: (assignment_operator)
       right: (binary_expression
         left: (concatenation
           (expansion parameter: (variable_name))
@@ -1387,28 +1388,33 @@ echo $(( 1$(echo 2) ))
   (arithmetic_command
     (binary_expression
       left: (concatenation (variable_name) (expansion parameter: (variable_name)) (variable_name))
+      operator: (assignment_operator)
       right: (concatenation (arithmetic_expansion (variable_name)) (simple_expansion (variable_name)))))
   (arithmetic_command
     (binary_expression
       left: (variable_name)
+      operator: (assignment_operator)
       right: (binary_expression
         left: (concatenation (simple_expansion (variable_name)) index: (variable_name))
         right: (concatenation (expansion parameter: (variable_name)) (variable_name) index: (variable_name)))))
   (arithmetic_command
     (binary_expression
       left: (variable_name)
+      operator: (assignment_operator)
       right: (binary_expression
         left: (number (command_substitution (command name: (command_name (word)) argument: (word))))
         right: (number (string (expansion parameter: (variable_name) operator: (operator) argument: (word)))))))
   (arithmetic_command
     (binary_expression
       left: (variable_name)
+      operator: (assignment_operator)
       right: (binary_expression
         left: (concatenation (simple_expansion (variable_name)) (word) (expansion parameter: (variable_name)))
         right: (concatenation (simple_expansion (variable_name)) (word)))))
   (arithmetic_command
     (binary_expression
       left: (variable_name)
+      operator: (assignment_operator)
       right: (binary_expression
         left: (subscript
           name: (variable_name)
@@ -1859,6 +1865,7 @@ for ((i = 0; i < 4; i++, 'mask <<= 8')); do :; done
   (c_style_for_statement
     initializer: (binary_expression
       left: (variable_name)
+      operator: (assignment_operator)
       right: (number))
     condition: (binary_expression
       left: (variable_name)
