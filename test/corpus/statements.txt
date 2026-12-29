@@ -103,6 +103,7 @@ for ((;;)) { d; }
   (c_style_for_statement
     initializer: (binary_expression
       left: (variable_name)
+      operator: (assignment_operator)
       right: (number))
     condition: (binary_expression
       left: (variable_name)
@@ -221,6 +222,7 @@ Arithmetic commands
     (binary_expression
       left: (binary_expression
         left: (variable_name)
+        operator: (assignment_operator)
         right: (binary_expression
           left: (variable_name)
           right: (number)))

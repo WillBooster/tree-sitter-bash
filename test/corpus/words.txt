@@ -273,6 +273,7 @@ echo $((1 + 2 * 3)) $((a << 2)) $((x ? y : z)) $((i++)) $((-a)) $[1 + 1] $((0x1f
           left: (subscript
             name: (variable_name)
             index: (number))
+          operator: (assignment_operator)
           right: (number))
         right: (variable_name)))))
 
