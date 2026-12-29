@@ -85,16 +85,8 @@ export class Oracle {
       spawnSync('pkill', ['-f', scriptPath]);
       return { kind: 'invalid', reason: `bash did not finish: ${run.error.message}` };
     }
-    // A valid script can end in a false condition. Only recheck syntax when the exit status is ambiguous.
-    if (run.status !== 0) {
-      const syntax = spawnSync(this.bash, ['-n', scriptPath], {
-        encoding: 'utf8',
-        stdio: ['ignore', 'ignore', 'pipe'],
-      });
-      if (syntax.status !== 0) return { kind: 'invalid', reason: syntax.stderr };
-    }
-    // Syntax errors in substitutions can leave the script's exit status at zero. Bash also reports
-    // timings, heredoc warnings and an unterminated quote for each deliberately truncated backquote.
+    // A false condition can fail a valid script and a substitution error can leave its status at zero.
+    // Check diagnostics, allowing timings, heredoc warnings and one quote error per truncated backquote.
     const { stderr } = run;
     const lines = stderr.split('\n').filter((line) => line && !/^(real|user|sys)\s|warning: here-document/u.test(line));
     const cutShortQuotes = script.split(/"`: '`"|"`'`"/u).length - 1;
