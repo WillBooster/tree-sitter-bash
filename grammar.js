@@ -185,7 +185,7 @@ module.exports = grammar({
     $._quoted_or_expansion,
     $._pipeline_element,
     $._redirect,
-    $._substitution_tail,
+    $._regex_part,
     $._statements_tail,
   ],
 

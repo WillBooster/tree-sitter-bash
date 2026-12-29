@@ -31,12 +31,11 @@ recovery produces may change; such changes are released as new major versions.
 ### JavaScript
 
 The npm package ships `tree-sitter-bash.wasm`, which supports
-[@willbooster/web-tree-sitter](https://www.npmjs.com/package/@willbooster/web-tree-sitter) `>=56.0.0` as a peer dependency. The package tests use 58.0.3.
-The parser carries the ABI number of WillBooster/tree-sitter (`0x57420016`), so only that runtime loads it; the
-original tree-sitter runtime and WillBooster runtimes prior to 56.0.0 reject it:
+[@willbooster/web-tree-sitter](https://www.npmjs.com/package/@willbooster/web-tree-sitter) `>=60.0.3` as a peer dependency. The package tests use 61.0.5.
+The parser uses WillBooster/tree-sitter ABI `0x57420017`, supported since 60.0.3. The upstream runtime rejects it.
 
 ```sh
-npm install @willbooster/tree-sitter-bash '@willbooster/web-tree-sitter@>=56.0.0'
+npm install @willbooster/tree-sitter-bash '@willbooster/web-tree-sitter@>=60.0.3'
 ```
 
 In Node.js and Bun, load the grammar from its path:
@@ -101,7 +100,7 @@ Use the [WillBooster runtime](https://crates.io/crates/willbooster-tree-sitter) 
 external scanner with a C11 compiler.
 
 ```sh
-cargo add willbooster-tree-sitter@58.0.3 --rename tree-sitter
+cargo add willbooster-tree-sitter@61.0.5 --rename tree-sitter
 cargo add willbooster-tree-sitter-bash --rename tree-sitter-bash
 ```
 

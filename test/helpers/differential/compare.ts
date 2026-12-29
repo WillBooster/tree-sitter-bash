@@ -81,7 +81,7 @@ export class Oracle {
     const run = spawnSync(this.bash, ['--norc', '--noprofile', scriptPath], {
       cwd: this.directory,
       encoding: 'utf8',
-      env: { BASH_ENV: this.preludePath, C_LOG: logPath, PATH: process.env.PATH ?? '' },
+      env: { BASH_ENV: this.preludePath, C_LOG: logPath, LC_MESSAGES: 'C', PATH: process.env.PATH ?? '' },
       stdio: ['ignore', 'ignore', 'pipe', 'ignore', 'pipe'],
       timeout: 10_000,
     });

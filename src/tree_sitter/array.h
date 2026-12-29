@@ -200,6 +200,7 @@ extern "C" {
 // with existing consumers (in particular, parsers with external scanners).
 
 /// This is not what you're looking for, see `array_erase`.
+// code-gauge-allow duplicateLines -- external scanners need a standalone array header with the same operations as the runtime
 static inline void _array__erase(void* self_contents, uint32_t *size,
                                 size_t element_size, uint32_t index) {
   assert(index < *size);
@@ -260,6 +261,8 @@ static inline void *_array__grow(void *contents, uint32_t size, uint32_t *capaci
 }
 
 /// This is not what you're looking for, see `array_splice`.
+// code-gauge-allow duplicateLines -- external scanners need a standalone array header with the same operations as the runtime
+// code-gauge-allow functionParameterCount -- passing array fields separately avoids aliasing distinct typed arrays
 static inline void *_array__splice(void *self_contents, uint32_t *size, uint32_t *capacity,
                                  size_t element_size,
                                  uint32_t index, uint32_t old_count,
