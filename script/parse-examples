@@ -49,7 +49,6 @@ clone() {
 }
 
 cd "$(dirname "$0")/.."
-export TREE_SITTER_LIBDIR=$PWD/.tmp/tree-sitter-lib
 
 clone bash-it https://github.com/Bash-it/bash-it 4725d29db8c0ac8c21df47664b28539f3b8fce94
 clone bash https://github.com/tianon/mirror-bash 9c465866b7d849378369ef700cbe2965aa9691e3

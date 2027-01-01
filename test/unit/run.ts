@@ -4,7 +4,6 @@ import path from 'node:path';
 import { expect, test } from 'vitest';
 
 const repositoryRoot = path.resolve(import.meta.dirname, '../..');
-const cliEnv = { ...process.env, TREE_SITTER_LIBDIR: `${repositoryRoot}/.tmp/tree-sitter-lib` };
 
 // Leaves time to kill the command and report its output before the test's own timeout.
 const KillMargin = 10_000;
@@ -21,7 +20,6 @@ export function testCommand(name: string, command: string[], timeout: number): v
       const child = spawn(executable, args, {
         cwd: repositoryRoot,
         detached: true,
-        env: cliEnv,
         stdio: ['ignore', 'pipe', 'pipe'],
       });
       let output = '';
