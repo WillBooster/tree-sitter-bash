@@ -17,7 +17,7 @@ export default defineConfig({
           globalSetup: 'test/helpers/installCli.ts',
           include: ['test/unit/**/*.test.ts'],
           exclude: [BrowserTests],
-          // Several tests run the tree-sitter CLI, which builds the parser into one cache in this checkout.
+          // Concurrent CLI tests can try to build the same cached parser.
           fileParallelism: false,
         },
       },
