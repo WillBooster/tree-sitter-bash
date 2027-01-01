@@ -49,8 +49,8 @@ typedef uint8_t TSSymbolMetadata;
 #define TS_LANGUAGE_FLAG_UNPARSEABLE 0x02u
 #define TS_LANGUAGE_FLAG_WIDE_ACTIONS 0x04u
 #define TS_LANGUAGE_FLAG_EXTRA_RETURNS 0x08u
-#define TS_LANGUAGE_FLAG_BLOCK_TABLE 0x10u
 #define TS_LANGUAGE_FLAG_ROLE_SITE_OFFSETS 0x20u
+#define TS_LANGUAGE_GENERATED_FLAGS (TS_LANGUAGE_FLAG_WIDE_ACTIONS | TS_LANGUAGE_FLAG_EXTRA_RETURNS | TS_LANGUAGE_FLAG_ROLE_SITE_OFFSETS)
 
 typedef struct TSLexer TSLexer;
 
@@ -105,8 +105,9 @@ struct TSLexer {
    * Returns the input from the lookahead on as code units of `*size` bytes (1 for UTF-8, 2 for UTF-16) in the host's
    * byte order, and sets `*count` to the number of them that `advance_units` may consume, which is 0 where the input
    * cannot be read this way. The address may be unaligned, so read a 2-byte unit with `memcpy`. The units and
-   * `count` hold until the next call of `advance`, `advance_units`, `get_column` or `get_display_column`, each of
-   * which may read the input again; peek again after one of them.
+   * `count` are valid only within the current scan. Read or copy any units you need before calling `advance`,
+   * `advance_units`, `scan_block_comment`, `get_column` or `get_display_column`. Each can invalidate the view,
+   * so peek again afterward.
    */
   const void *(*peek_units)(const TSLexer *, uint32_t *count, uint32_t *size);
   /**
@@ -155,10 +156,6 @@ typedef struct {
 // An action list stores its count in bits 25-31 of its first word. An empty list is a single zero word.
 // Narrow actions use terminal cell bits 0-14 for the list offset and bit 15 for reuse.
 // Wide actions use the entire cell for the offset and bit 24 of the first action for reuse.
-#define TS_WIDE_ACTION_ABI 0x5742000fu
-#define TS_NAME_ROLES_ABI 0x57420014u
-#define TS_EXTRA_RETURN_ABI 0x57420010u
-#define TS_BLOCK_TABLE_ABI 0x57420011u
 #define TS_PARSE_ACTION_REUSABLE 0x1000000u
 #define TS_PARSE_ACTION_TYPE_MASK 0x7u
 #define TS_PARSE_ACTION_INLINE_REDUCE 0x8u
