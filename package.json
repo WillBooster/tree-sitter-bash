@@ -49,7 +49,7 @@
     "@vitest/browser-playwright": "5.1.2",
     "@willbooster/oxlint-config": "1.4.9",
     "@willbooster/wb": "26.0.4",
-    "@willbooster/web-tree-sitter": "62.0.6",
+    "@willbooster/web-tree-sitter": "63.0.0",
     "lefthook": "2.3.3",
     "oxlint": "1.99.0",
     "oxlint-tsgolint": "7.1.2000",
@@ -61,7 +61,7 @@
     "wrangler": "4.177.0"
   },
   "peerDependencies": {
-    "@willbooster/web-tree-sitter": ">=62.0.3"
+    "@willbooster/web-tree-sitter": ">=63.0.0"
   },
   "peerDependenciesMeta": {
     "@willbooster/web-tree-sitter": {
